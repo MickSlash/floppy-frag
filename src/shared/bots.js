@@ -1,0 +1,291 @@
+// Bot AI. A bot is an ordinary player whose input command is produced here every tick, so it obeys
+// the same movement, weapons and line-of-sight rules as humans: no wall hacks, no perfect aim.
+import { DT, B, M, PK, PHASE } from './defs.js';
+import { clamp, angDiff, lerp } from './util.js';
+import { los, PH, groundBelow } from './world.js';
+import { findPath, edgeType, EDGE } from './nav.js';
+import { weaponScore, K } from './weapons.js';
+
+export const PERS = { AGGRO: 0, DEFENSIVE: 1, SNIPER: 2, CHAOTIC: 3, SUPPORT: 4, COWARD: 5 };
+export const PERS_NAMES = ['aggressive', 'defensive', 'sniper', 'chaotic', 'support', 'coward'];
+export const SKILL_NAMES = ['beginner', 'easy', 'normal', 'hard', 'nightmare'];
+
+// Skill tables, indexed 0..4 (Beginner..Nightmare) and interpolated for adaptive difficulty.
+const TAB = {
+  react: [0.95, 0.6, 0.38, 0.24, 0.14],     // seconds before reacting to a new target
+  err: [0.17, 0.1, 0.06, 0.034, 0.018],     // aim wobble (radians)
+  turn: [2.2, 3.6, 5.5, 8, 12],             // max turn rate (rad/s)
+  spread: [5, 3, 1.5, 0.6, 0],              // extra weapon spread (degrees)
+  dmg: [0.45, 0.65, 0.85, 1, 1],            // damage dealt to humans
+  fov: [0.5, 0.34, 0.17, 0, -0.2],          // cos of half field of view
+  mem: [1, 2, 3, 4, 5],                     // seconds a lost target is remembered
+  dodge: [0, 0.3, 0.6, 0.85, 1],            // how much it strafes in a fight
+  hold: [0.5, 0.3, 0.12, 0.04, 0],          // pause between bursts
+};
+const tab = (k, s) => { const i = Math.min(3, Math.floor(s)); return lerp(TAB[k][i], TAB[k][i + 1], s - i); };
+
+export function newBrain(pers, skill, rnd) {
+  return {
+    pers: pers | 0, skill, rnd, path: null, pi: 0, goalT: 0, goalKind: 0, tgt: -1, vis: false, seenT: 0, sx: 0, sy: 0, sz: 0,
+    react: 0, errY: 0, errP: 0, errT: 0, tErrY: 0, tErrP: 0, strafe: 1, strafeT: 0, think: rnd() * 0.2, stuckT: 0, lx: 0, lz: 0,
+    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
+    cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 },
+  };
+}
+
+/** Pick somewhere to go and plan a path there. */
+function plan(sim, p, b, tx, ty, tz, kind, secs) {
+  const nav = sim.nav, a = nav.nearest(p.x, p.y, p.z), g = nav.nearest(tx, ty, tz);
+  const path = findPath(nav, a, g);
+  b.goalT = secs;
+  b.goalKind = kind;
+  if (!path) { b.path = null; return false; }
+  b.path = path; b.pi = path.length > 1 ? 1 : 0;
+  return true;
+}
+
+function nearestPickup(sim, p, want) {
+  let best = null, bd = 1e9;
+  for (const k of sim.picks) {
+    if (k.t > 1.5 || !want(k.kind)) continue;
+    const d = Math.hypot(k.x - p.x, k.z - p.z) + Math.abs(k.y - p.y) * 2;
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best;
+}
+
+/** Find a nearby node that the enemy cannot see (reload / low health). */
+function findCover(sim, p, e) {
+  const nav = sim.nav, start = nav.nearest(p.x, p.y, p.z);
+  if (start < 0) return -1;
+  const seen = new Set([start]), q = [start];
+  const ey = sim.eyeY(e);
+  for (let i = 0; i < q.length && i < 90; i++) {
+    const n = q[i];
+    if (i > 0 && !los(sim.w, e.x, ey, e.z, nav.x[n], nav.y[n] + 1.4, nav.z[n])) return n;
+    const adj = nav.adj[n];
+    for (let k = 0; k < adj.length; k += 3) if (adj[k + 1] === EDGE.WALK && !seen.has(adj[k])) { seen.add(adj[k]); q.push(adj[k]); }
+  }
+  return -1;
+}
+
+function decide(sim, p, b) {
+  const rnd = b.rnd, w = sim.w, nav = sim.nav;
+  const s = (b.s = clamp(b.skill + (p.mob ? 0 : sim.adapt), 0, 4));
+  b.spreadAdd = tab('spread', s); b.dmgScale = tab('dmg', s);
+  const dtk = b.think;
+
+  // ---- perception: only enemies in view (or very close / just hurt us / firing nearby) with a clear line
+  const ex = p.x, ey = sim.eyeY(p), ez = p.z, fovc = tab('fov', s);
+  const fx = Math.cos(p.yaw), fz = Math.sin(p.yaw);
+  let best = null, bd = 1e9;
+  if (sim.phase === PHASE.PLAY) for (const q of sim.players) {
+    if (!q.alive || q === p || sim.ally(p, q)) continue;
+    const dx = q.x - ex, dz = q.z - ez, d = Math.hypot(dx, dz, q.y - p.y);
+    if (d > 60) continue;
+    const dot = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1);
+    const noticed = dot > fovc || d < 4 || (q.cd > 0 && d < 20) || (p.lastBy === q.id && p.lastByT > 6.5) || q.id === b.tgt;
+    if (!noticed || !los(w, ex, ey, ez, q.x, q.y + 1.2 * sim.ph.scale, q.z)) continue;
+    const score = d * (b.pers === PERS.AGGRO ? 0.5 + q.hp / 200 : 1) - (q.id === b.tgt ? 4 : 0);
+    if (score < bd) { bd = score; best = q; }
+  }
+  if (best) {
+    if (b.tgt !== best.id) b.react = tab('react', s) * (0.7 + rnd() * 0.6);
+    b.tgt = best.id; b.vis = true; b.seenT = tab('mem', s);
+    b.sx = best.x; b.sy = best.y; b.sz = best.z;
+  } else {
+    b.vis = false;
+    b.seenT -= dtk;
+    if (b.seenT <= 0) b.tgt = -1;
+  }
+  const tgt = b.tgt >= 0 ? sim.byId(b.tgt) : null;
+  if (b.tgt >= 0 && (!tgt || !tgt.alive)) { b.tgt = -1; b.vis = false; }
+  const dist = tgt ? Math.hypot(tgt.x - p.x, tgt.y - p.y, tgt.z - p.z) : 99;
+
+  // ---- weapon choice: scored from the weapon's numbers, so custom weapons work too
+  b.wepT -= dtk;
+  if (b.wepT <= 0) {
+    b.wepT = 1 + rnd();
+    let bw = p.wi, bs = -1;
+    for (let i = 0; i < sim.defs.length; i++) {
+      if (!((p.own >>> i) & 1)) continue;
+      const d = sim.defs[i];
+      if (p.mag[i] < d.modes[0].cost && d.res && !p.res[i] && !sim.inf) continue;
+      let sc = weaponScore(d, tgt ? dist : 15) * (0.8 + rnd() * 0.4);
+      if (b.pers === PERS.SNIPER && d.modes[0].spread < 1 && d.modes[0].k !== K.PROJ) sc *= 1.6;
+      if (b.pers === PERS.CHAOTIC) sc *= 0.4 + rnd() * 1.6 + (d.modes[0].rad ? 0.5 : 0);
+      if (sc > bs) { bs = sc; bw = i; }
+    }
+    b.wantW = bw;
+  }
+
+  // ---- goals
+  b.goalT -= dtk;
+  const low = p.hp < (b.pers === PERS.COWARD ? 65 : b.pers === PERS.DEFENSIVE ? 45 : 28);
+  const done = !b.path || b.pi >= b.path.length;
+  if (sim.cfg.training) {
+    if (sim.cfg.training === 2) { b.path = null; return; }      // static targets
+    if (done || b.goalT <= 0) { const n = (rnd() * nav.x.length) | 0; plan(sim, p, b, nav.x[n], nav.y[n], nav.z[n], 0, 6); }
+    return;
+  }
+  // duck behind cover while reloading or when hurt and under fire
+  if (tgt && b.vis && b.goalKind !== 5 && (low || p.rl > 0.4) && b.pers !== PERS.AGGRO && !p.mob && s >= 1) {
+    const c = findCover(sim, p, tgt);
+    if (c >= 0) { plan(sim, p, b, nav.x[c], nav.y[c], nav.z[c], 5, 1.8); return; }
+  }
+  if (low && b.goalKind !== 2) {
+    const k = nearestPickup(sim, p, (kind) => kind === PK.HP || kind === PK.MEGA);
+    if (k && plan(sim, p, b, k.x, k.y, k.z, 2, 6)) return;
+  }
+  if (!done && b.goalT > 0 && !(tgt && b.goalKind === 0)) {
+    // keep chasing a moving target: refresh the path now and then
+    if (b.goalKind === 1 && tgt && b.goalT < 2.2) plan(sim, p, b, b.sx, b.sy, b.sz, 1, 3);
+    return;
+  }
+  if (sim.mode === M.KOTH && (!tgt || rnd() < 0.6)) {
+    const h = w.hills[sim.hill % w.hills.length];
+    const inside = p.x > h.x0 && p.x < h.x1 && p.z > h.z0 && p.z < h.z1 && Math.abs(p.y - h.cy) < 2.5;
+    if (!inside) { if (plan(sim, p, b, h.cx + (rnd() - 0.5) * 3, h.cy, h.cz + (rnd() - 0.5) * 3, 3, 5)) return; }
+    else if (!tgt) { b.path = null; b.goalT = 1; b.goalKind = 3; return; }
+  }
+  if (tgt) {
+    const pref = b.pers === PERS.AGGRO || p.mob ? 3 : b.pers === PERS.SNIPER ? 24 : b.pers === PERS.COWARD ? 16 : 9;
+    if (!b.vis || dist > pref + 4 || b.pers === PERS.AGGRO) { if (plan(sim, p, b, b.sx, b.sy, b.sz, 1, 3)) return; }
+    else if (dist < pref - 4 && b.pers !== PERS.DEFENSIVE) {
+      // back away: head for a node roughly opposite the enemy
+      const ax = p.x + (p.x - tgt.x) / dist * 8, az = p.z + (p.z - tgt.z) / dist * 8;
+      if (plan(sim, p, b, ax, p.y, az, 4, 1.5)) return;
+    }
+    b.path = null; b.goalT = 0.6; b.goalKind = 4;
+    return;
+  }
+  if (sim.teams && b.pers === PERS.SUPPORT) {
+    let mate = null, md = 1e9;
+    for (const q of sim.players) if (q.alive && sim.ally(p, q)) { const d = Math.hypot(q.x - p.x, q.z - p.z) - (q.bot ? 0 : 30); if (d < md) { md = d; mate = q; } }
+    if (mate && Math.hypot(mate.x - p.x, mate.z - p.z) > 5 && plan(sim, p, b, mate.x, mate.y, mate.z, 6, 3)) return;
+  }
+  // collect: weapons we do not own, armour, ammo when short
+  if (!p.mob && rnd() < 0.75) {
+    const short = sim.defs[p.wi].res && p.res[p.wi] < sim.defs[p.wi].mag;
+    const k = nearestPickup(sim, p, (kind) => (kind >= PK.WEAPON ? !((p.own >>> (kind - PK.WEAPON)) & 1) && sim.mode !== M.GG && sim.mode !== M.INSTA
+      : kind === PK.ARMOR ? p.armor < 50 : kind === PK.AMMO ? short : kind === PK.MEGA ? p.hp < 150 : p.hp < 70));
+    if (k && Math.hypot(k.x - p.x, k.z - p.z) < 45 && plan(sim, p, b, k.x, k.y, k.z, 2, 8)) return;
+  }
+  // roam: wander to a random spawn or pickup
+  const pts = w.spawns.length + sim.picks.length;
+  if (pts) {
+    const i = (rnd() * pts) | 0, t = i < w.spawns.length ? w.spawns[i] : sim.picks[i - w.spawns.length];
+    plan(sim, p, b, t.x, t.y, t.z, 0, 7);
+  }
+}
+
+/** Produce this tick's input command for bot p. */
+export function botThink(sim, p) {
+  const b = p.bot, cmd = b.cmd, nav = sim.nav, rnd = b.rnd;
+  cmd.b = 0; cmd.f = 0; cmd.s = 0; cmd.w = 255;
+  if (!p.alive || !nav) return cmd;
+  b.think -= DT;
+  if (b.think <= 0) { b.think = 0.14 + rnd() * 0.1; decide(sim, p, b); }
+  const s = b.s, tgt = b.tgt >= 0 ? sim.byId(b.tgt) : null;
+  cmd.w = b.wantW;
+
+  // ---- path following
+  let mx = 0, mz = 0, wantJump = false, sprint = false, lookX = 0, lookZ = 0;
+  if (b.path && b.pi < b.path.length) {
+    const n = b.path[b.pi], prev = b.path[b.pi - 1];
+    const dx = nav.x[n] - p.x, dz = nav.z[n] - p.z, d = Math.hypot(dx, dz), dy = nav.y[n] - p.y;
+    const et = prev != null ? edgeType(nav, prev, n) : EDGE.WALK;
+    if (d < 0.5 && Math.abs(dy) < 1.3) b.pi++;
+    else {
+      mx = dx / (d || 1); mz = dz / (d || 1);
+      if (et === EDGE.JUMP && p.ground) {
+        const pd = Math.hypot(nav.x[prev] - p.x, nav.z[prev] - p.z);
+        if (dy > 0.5) wantJump = d < 1.6;                       // hop up a ledge
+        else { sprint = true; wantJump = pd > 0.25 || d < 2; }   // running jump over a gap
+      }
+      if (et === EDGE.JUMP || et === EDGE.PAD) sprint = sprint || !p.ground;
+      if (d > 7 && et === EDGE.WALK && p.ground) { b.path = null; }   // knocked far off the path: replan
+    }
+    lookX = mx; lookZ = mz;
+  }
+  // ---- stuck handling
+  if (mx || mz) {
+    b.stuckT += DT;
+    if (b.stuckT > 0.7) {
+      if (Math.hypot(p.x - b.lx, p.z - b.lz) < 0.35) { wantJump = true; b.stuckN = (b.stuckN || 0) + 1; if (b.stuckN > 2) { b.path = null; b.goalT = 0; b.stuckN = 0; } }
+      else b.stuckN = 0;
+      b.stuckT = 0; b.lx = p.x; b.lz = p.z;
+    }
+  }
+
+  // ---- aiming
+  let wantYaw = p.yaw, wantPitch = 0, canFire = false;
+  const def = sim.defs[p.wi], m = def.modes[0];
+  if (tgt && tgt.alive && b.vis) {
+    const sc = sim.ph.scale;
+    let tx = tgt.x - p.x, ty = tgt.y + (m.rad > 1.5 && tgt.ground ? 0.1 : 1.15) * sc - sim.eyeY(p), tz = tgt.z - p.z;
+    const dist = Math.hypot(tx, ty, tz) || 1;
+    if (m.k === K.PROJ && s >= 1) {
+      const t = Math.min(1.2, dist / m.spd) * clamp(s / 3, 0.3, 1);     // lead moving targets
+      tx += tgt.vx * t; tz += tgt.vz * t; ty += 0.5 * PH.grav * m.grav * t * t * 1.0;
+    }
+    b.errT -= DT;
+    if (b.errT <= 0) {
+      b.errT = 0.25 + rnd() * 0.35;
+      const e = tab('err', s) * (1 + Math.hypot(tgt.vx, tgt.vz) * 0.08) * (p.zoom ? 0.6 : 1);
+      b.tErrY = (rnd() - rnd()) * e; b.tErrP = (rnd() - rnd()) * e * 0.6;
+    }
+    b.errY += (b.tErrY - b.errY) * 6 * DT; b.errP += (b.tErrP - b.errP) * 6 * DT;
+    wantYaw = Math.atan2(tz, tx) + b.errY;
+    wantPitch = Math.atan2(ty, Math.hypot(tx, tz)) + b.errP;
+    if (b.react > 0) b.react -= DT;
+    const off = Math.abs(angDiff(p.yaw, Math.atan2(tz, tx))) + Math.abs(p.pitch - Math.atan2(ty, Math.hypot(tx, tz)));
+    const tol = 0.05 + tab('err', s) * 1.3 + (m.rad > 1 ? 0.08 : 0) + (m.spread * m.n > 10 ? 0.1 : 0) + 0.6 / dist;
+    canFire = b.react <= 0 && off < tol && !(m.rad > 1 && dist < m.rad * 0.7) && !(m.k === K.CONE && dist > m.spd);
+    // fight movement: strafe, keep distance, avoid walking off edges
+    const dodge = tab('dodge', s);
+    b.strafeT -= DT;
+    if (b.strafeT <= 0) { b.strafeT = 0.35 + rnd() * 0.9; b.strafe = rnd() < 0.5 ? -1 : 1; if (b.pers === PERS.CHAOTIC && rnd() < 0.5) wantJump = true; }
+    if (dodge > 0 && p.ground && !p.mob) {
+      const rx = -tz / dist * b.strafe, rz = tx / dist * b.strafe;
+      if (groundBelow(sim.w, p.x + rx * 1.1, p.y + 0.3, p.z + rz * 1.1, 0.3, 2.5) > -Infinity) { mx += rx * dodge; mz += rz * dodge; }
+      else b.strafe = -b.strafe;
+    }
+    if (b.pers === PERS.COWARD || b.pers === PERS.SNIPER) sprint = false;
+  } else if (lookX || lookZ) {
+    wantYaw = Math.atan2(lookZ, lookX);
+    if (tgt && !b.vis) { /* looking where we are going while hunting */ }
+  } else if (b.goalKind === 3 || b.goalKind === 4) {
+    b.hopT -= DT;
+    if (b.hopT <= 0) { b.hopT = 1 + rnd() * 2; b.scan = p.yaw + (rnd() - 0.5) * 3; }
+    wantYaw = b.scan != null ? b.scan : p.yaw;
+  }
+  const turn = tab('turn', s) * DT;
+  cmd.yaw = p.yaw + clamp(angDiff(p.yaw, wantYaw), -turn, turn);
+  cmd.pitch = clamp(p.pitch + clamp(wantPitch - p.pitch, -turn, turn), -1.5, 1.5);
+
+  // ---- firing: bursts with pauses at low skill; tap for semi-auto weapons
+  if (canFire && !sim.cfg.training) {
+    b.burstT -= DT;
+    if (b.burstT < -tab('hold', s) * (1 + rnd())) b.burstT = 0.4 + rnd() * 0.8;
+    if (b.burstT > 0) {
+      const alt = def.modes[1];
+      const useAlt = alt && alt.k !== K.ZOOM && (b.pers === PERS.CHAOTIC || b.pers === PERS.AGGRO) && (sim.tick + p.id * 37) % 240 < 40 && p.mag[p.wi] >= alt.cost;
+      const mm = useAlt ? alt : m;
+      b.fireTog ^= 1;
+      if (mm.auto || b.fireTog) cmd.b |= useAlt ? B.ALT : B.FIRE;
+      if (alt && alt.k === K.ZOOM && b.pers === PERS.SNIPER && Math.hypot(tgt.x - p.x, tgt.z - p.z) > 14) cmd.b |= B.ALT;
+    }
+  }
+
+  const ml = Math.hypot(mx, mz);
+  if (ml > 0.01) {
+    mx /= ml; mz /= ml;
+    const cy = Math.cos(cmd.yaw), sy = Math.sin(cmd.yaw);
+    cmd.f = Math.round((mx * cy + mz * sy) * 127);
+    cmd.s = Math.round((-mx * sy + mz * cy) * 127);
+  }
+  if (wantJump) cmd.b |= B.JUMP;
+  if (sprint || (!tgt && b.goalKind !== 5 && s >= 1)) cmd.b |= B.SPRINT;
+  return cmd;
+}

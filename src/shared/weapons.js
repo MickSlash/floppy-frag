@@ -1,0 +1,262 @@
+// Weapons are pure data: the 12 built-ins and everything made in the Weapon Editor share one schema.
+// No code ever travels with a weapon; behaviours are combined from the flags and numbers below.
+import { B, MAX_WEAPONS } from './defs.js';
+import { clamp, rng, Writer, Reader, b64enc, b64dec, cleanName } from './util.js';
+
+/** Fire mode kinds. */
+export const K = { HIT: 0, PROJ: 1, BEAM: 2, CONE: 3, ZOOM: 4 };
+/** Projectile behaviour flags. */
+export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16 };
+/** Projectile looks. */
+export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7 };
+export const BODIES = 8, PARTS = 12, FXS = 8;
+
+// Per-mode numeric fields: [key, min, max, wire scale, default]. Wire value = round(v * scale) in one byte.
+const MF = [
+  ['k', 0, 4, 1, 0], ['dmg', 0, 250, 1, 10], ['rate', 0.2, 25, 10, 2], ['spread', 0, 25, 10, 1],
+  ['n', 1, 12, 1, 1], ['spd', 2, 250, 1, 40], ['grav', 0, 3, 20, 0], ['bnc', 0, 10, 1, 0],
+  ['rad', 0, 10, 10, 0], ['knock', -30, 30, 2, 0], ['self', 0, 30, 2, 0], ['life', 0.2, 20, 10, 4],
+  ['cost', 1, 20, 1, 1], ['auto', 0, 1, 1, 1], ['flags', 0, 31, 1, 0], ['ps', 0, 7, 1, 0],
+  ['psz', 0.1, 4, 20, 0.3], ['head', 1, 4, 10, 1.5], ['rec', 0, 10, 10, 1], ['fx', 0, FXS - 1, 1, 0],
+  // procedural sound: waveform, start/end pitch (x10 Hz), duration, noise mix
+  ['sw', 0, 4, 1, 1], ['sf0', 3, 250, 1, 60], ['sf1', 1, 250, 1, 10], ['sd', 0.03, 1.5, 100, 0.15], ['sn', 0, 1, 100, 0.3],
+];
+
+function mode(o) {
+  const m = {};
+  for (const [k, lo, hi, sc, d] of MF) m[k] = o && o[k] != null ? o[k] : d;
+  return m;
+}
+function sanMode(o, alt) {
+  if (!o || typeof o !== 'object') return alt ? null : mode();
+  const m = {};
+  for (const [k, lo, hi, sc, d] of MF) {
+    let v = Number(o[k]);
+    if (!Number.isFinite(v)) v = d;
+    m[k] = Math.round(clamp(v, lo, hi) * sc) / sc;   // snap to wire precision so codes round-trip exactly
+  }
+  if (m.k === K.ZOOM && !alt) m.k = K.HIT;
+  if (m.knock < 0 && m.k !== K.PROJ && m.k !== K.CONE) m.knock = 0;
+  // Power budget: keeps custom weapons absurd but playable (no instant-kill machine guns).
+  if (m.k !== K.ZOOM) {
+    const boom = m.k === K.PROJ || m.k === K.HIT ? 1 + m.rad / 3 : 1;
+    const power = m.dmg * m.n * m.rate * boom / m.cost * (m.k === K.BEAM ? 1.6 : 1);
+    if (power > 420) m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
+  }
+  return m;
+}
+
+/** Clamp every field of a weapon definition. Always returns a valid weapon (never throws). */
+export function sanitizeWeapon(o) {
+  o = o && typeof o === 'object' ? o : {};
+  const num = (v, lo, hi, d) => (Number.isFinite(+v) ? clamp(+v, lo, hi) : d);
+  const m0 = sanMode(o.modes && o.modes[0], false), m1 = sanMode(o.modes && o.modes[1], true);
+  const mag = Math.round(num(o.mag, 1, 200, 10));
+  m0.cost = Math.min(m0.cost, mag);
+  if (m1) m1.cost = Math.min(m1.cost, mag);
+  return {
+    name: cleanName(o.name, 18) || 'Thing',
+    hue: Math.round(num(o.hue, 0, 359, 200)),
+    body: Math.round(num(o.body, 0, BODIES - 1, 0)),
+    size: Math.round(num(o.size, 0.5, 1.8, 1) * 20) / 20,
+    parts: num(o.parts, 0, (1 << PARTS) - 1, 0) | 0,
+    mag,
+    res: Math.round(num(o.res, 0, 999, 60)),     // 0 = unlimited reserve
+    reload: Math.round(num(o.reload, 0.2, 6, 1.5) * 10) / 10,
+    modes: [m0, m1],
+  };
+}
+
+const VER = 1;
+export function encodeWeapon(d) {
+  d = sanitizeWeapon(d);
+  const w = new Writer(96);
+  w.u8(VER).str(d.name).u16(d.hue).u8(d.body).u8(Math.round(d.size * 20)).u16(d.parts).u8(d.mag).u16(d.res).u8(Math.round(d.reload * 10));
+  w.u8(d.modes[1] ? 2 : 1);
+  for (const m of d.modes) if (m) for (const [k, , , sc] of MF) w.u8(Math.round(m[k] * sc));
+  return w.out();
+}
+/** Decode + sanitize. Throws on truncated or unknown-version data. */
+export function decodeWeapon(u8) {
+  const r = new Reader(u8);
+  if (r.u8() !== VER) throw new Error('bad weapon version');
+  const d = { name: r.str(), hue: r.u16(), body: r.u8(), size: r.u8() / 20, parts: r.u16(), mag: r.u8(), res: r.u16(), reload: r.u8() / 10, modes: [] };
+  const n = r.u8();
+  if (n < 1 || n > 2) throw new Error('bad mode count');
+  for (let i = 0; i < n; i++) {
+    const m = {};
+    for (const [k, , , sc] of MF) m[k] = (k === 'knock' ? r.i8() : r.u8()) / sc;
+    d.modes.push(m);
+  }
+  return sanitizeWeapon(d);
+}
+export const weaponCode = (d) => 'W' + b64enc(encodeWeapon(d));
+export function weaponFromCode(s) {
+  s = String(s).trim();
+  if (s[0] !== 'W' || s.length > 400) throw new Error('not a weapon code');
+  return decodeWeapon(b64dec(s.slice(1)));
+}
+
+const W = (name, hue, body, size, parts, mag, res, reload, a, b) =>
+  sanitizeWeapon({ name, hue, body, size, parts, mag, res, reload, modes: [mode(a), b ? mode(b) : null] });
+const ZOOM = { k: K.ZOOM };
+
+/** The twelve stock weapons. Index order is also the Gun Game ladder (reversed: strongest first). */
+export const WEAPONS = [
+  // 0 Blipper: reliable sidearm with unlimited reserve; alt spends 4 shots on a slow splash orb
+  W('Blipper', 195, 0, 1, 0x240, 12, 0, 1.0,
+    { dmg: 20, rate: 4.5, spread: 0.5, rec: 0.8, sw: 1, sf0: 88, sf1: 30, sd: 0.09, sn: 0.1, fx: 0 },
+    { k: 1, dmg: 45, rate: 1, spd: 28, rad: 2.2, knock: 6, cost: 4, ps: 4, psz: 0.4, rec: 2, sw: 0, sf0: 30, sf1: 90, sd: 0.25, sn: 0.1, fx: 4 }),
+  // 1 Rattler: all-round assault rifle, alt zooms
+  W('Rattler', 35, 1, 1, 0x207, 30, 150, 1.6,
+    { dmg: 12, rate: 10, spread: 1.5, rec: 0.6, sw: 2, sf0: 42, sf1: 12, sd: 0.07, sn: 0.5, fx: 0 }, ZOOM),
+  // 2 Buzzbee: spray-and-pray SMG, alt fires three ricocheting stingers
+  W('Buzzbee', 55, 2, 0.9, 0x20c, 40, 200, 1.3,
+    { dmg: 8, rate: 17, spread: 3.2, rec: 0.35, sw: 1, sf0: 120, sf1: 60, sd: 0.04, sn: 0.35, fx: 0 },
+    { k: 1, dmg: 12, n: 3, rate: 1.5, spread: 5, spd: 45, bnc: 2, cost: 5, life: 2.5, ps: 7, psz: 0.2, sw: 2, sf0: 140, sf1: 200, sd: 0.12, sn: 0.1, fx: 2 }),
+  // 3 Confetti Cannon: close-range shotgun, alt double blast that shoves you backwards (shotgun jump)
+  W('Confetti Cannon', 320, 3, 1.05, 0x242, 6, 36, 1.9,
+    { dmg: 8, n: 9, rate: 1.15, spread: 6, knock: 4, rec: 3, auto: 0, sw: 4, sf0: 20, sf1: 5, sd: 0.22, sn: 1, fx: 1 },
+    { dmg: 8, n: 12, rate: 0.8, spread: 9, knock: 6, self: 10, cost: 2, rec: 5, auto: 0, sw: 4, sf0: 14, sf1: 3, sd: 0.35, sn: 1, fx: 1 }),
+  // 4 Longshot: precision rifle, double headshot damage, alt zooms
+  W('Longshot', 150, 4, 1.1, 0x203, 4, 20, 2.2,
+    { dmg: 80, rate: 0.9, spread: 0, head: 2, knock: 3, rec: 4, auto: 0, sw: 2, sf0: 25, sf1: 4, sd: 0.4, sn: 0.6, fx: 3 }, ZOOM),
+  // 5 Fizz Rocket: splash + rocket jumps, alt slow homing rocket
+  W('Fizz Rocket', 10, 5, 1.1, 0x230, 4, 16, 2.4,
+    { k: 1, dmg: 85, rate: 1, spd: 30, rad: 4.2, knock: 13, ps: 1, psz: 0.35, rec: 3, auto: 0, sw: 4, sf0: 60, sf1: 8, sd: 0.4, sn: 0.8, fx: 5 },
+    { k: 1, dmg: 70, rate: 0.7, spd: 13, rad: 3.6, knock: 10, flags: F.HOMING, life: 6, ps: 1, psz: 0.45, rec: 3, auto: 0, sw: 2, sf0: 15, sf1: 40, sd: 0.5, sn: 0.6, fx: 5 }),
+  // 6 Lobber: bouncing timed grenades, alt sticky proximity mine
+  W('Lobber', 100, 5, 0.95, 0x228, 6, 18, 2.0,
+    { k: 1, dmg: 95, rate: 1.3, spd: 22, grav: 1, bnc: 4, life: 2.2, rad: 4.5, knock: 11, flags: F.NOIMPACT, ps: 2, psz: 0.28, rec: 2, auto: 0, sw: 0, sf0: 18, sf1: 9, sd: 0.14, sn: 0.4, fx: 5 },
+    { k: 1, dmg: 90, rate: 1, spd: 18, grav: 1, life: 20, rad: 4, knock: 10, flags: F.STICKY | F.PROX | F.NOIMPACT, ps: 5, psz: 0.3, cost: 2, auto: 0, sw: 0, sf0: 12, sf1: 6, sd: 0.14, sn: 0.4, fx: 5 }),
+  // 7 Zapline: piercing rail beam, alt zooms
+  W('Zapline', 265, 4, 1, 0x341, 3, 15, 2.0,
+    { k: 2, dmg: 75, rate: 0.75, knock: 6, rec: 5, auto: 0, sw: 2, sf0: 220, sf1: 20, sd: 0.5, sn: 0.15, fx: 6 }, ZOOM),
+  // 8 Goo Blaster: rapid plasma, alt big slow goo ball that eats 10 cells
+  W('Goo Blaster', 85, 6, 1, 0x260, 40, 120, 1.8,
+    { k: 1, dmg: 15, rate: 8, spd: 48, rad: 1.2, knock: 2, ps: 4, psz: 0.22, rec: 0.4, sw: 0, sf0: 70, sf1: 25, sd: 0.1, sn: 0.05, fx: 4 },
+    { k: 1, dmg: 65, rate: 0.8, spd: 16, rad: 3.6, knock: 9, cost: 10, ps: 4, psz: 0.7, rec: 3, auto: 0, sw: 0, sf0: 20, sf1: 55, sd: 0.45, sn: 0.1, fx: 4 }),
+  // 9 Yoink: gravity vortex that drags enemies in, alt shove blast that throws them away
+  W('Yoink', 285, 7, 1.1, 0x380, 3, 12, 2.2,
+    { k: 1, dmg: 30, rate: 0.8, spd: 18, rad: 5, knock: -14, flags: F.PULL, life: 2.2, ps: 6, psz: 0.5, rec: 2, auto: 0, sw: 0, sf0: 8, sf1: 45, sd: 0.6, sn: 0.2, fx: 7 },
+    { k: 3, dmg: 8, rate: 1.2, spd: 9, spread: 25, knock: 22, self: 3, auto: 0, rec: 3, sw: 3, sf0: 50, sf1: 6, sd: 0.3, sn: 0.5, fx: 7 }),
+  // 10 Pinball: bank shots that bounce six times, alt three-way fan
+  W('Pinball', 175, 0, 1.15, 0x450, 10, 60, 1.4,
+    { k: 1, dmg: 24, rate: 3.5, spd: 55, bnc: 6, life: 4, ps: 0, psz: 0.2, rec: 1, sw: 3, sf0: 130, sf1: 180, sd: 0.08, sn: 0, fx: 2 },
+    { k: 1, dmg: 22, n: 3, rate: 1.2, spread: 9, spd: 50, bnc: 6, life: 4, cost: 3, ps: 0, psz: 0.2, rec: 2, auto: 0, sw: 3, sf0: 100, sf1: 200, sd: 0.14, sn: 0, fx: 2 }),
+  // 11 Quackzooka: waddling, bouncing, homing explosive ducks; alt a flock of ducklings
+  W('Quackzooka', 48, 5, 1.2, 0xa20, 3, 12, 2.3,
+    { k: 1, dmg: 80, rate: 0.9, spd: 16, grav: 0.8, bnc: 4, life: 3.5, rad: 4, knock: 11, flags: F.HOMING | F.NOIMPACT, ps: 3, psz: 0.4, rec: 2, auto: 0, sw: 1, sf0: 55, sf1: 28, sd: 0.2, sn: 0.25, fx: 5 },
+    { k: 1, dmg: 18, n: 5, rate: 0.6, spread: 10, spd: 20, grav: 0.8, bnc: 3, life: 2.5, rad: 1.8, knock: 4, flags: F.HOMING | F.NOIMPACT, ps: 3, psz: 0.2, rec: 2, auto: 0, sw: 1, sf0: 90, sf1: 50, sd: 0.15, sn: 0.25, fx: 5 }),
+];
+export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11 };
+
+const SYL = ['Zap', 'Bonk', 'Fizz', 'Wob', 'Plop', 'Zing', 'Mega', 'Snug', 'Blorp', 'Hyper', 'Tiny', 'Disco', 'Turbo', 'Soggy', 'Kazoo'];
+const NOUN = ['inator', ' Blaster', ' Flinger', ' Noodle', ' Tickler', ' Popper', ' Whacker', ' Tooter', ' 3000', ' Spitter', ' Yeeter'];
+
+/** Generate an original, playable weapon from a seed (the editor's "Random Weapon" button). */
+export function randomWeapon(seed) {
+  const r = rng(seed), pick = (a) => a[(r() * a.length) | 0], R = (a, b) => a + r() * (b - a);
+  const k = pick([0, 0, 1, 1, 1, 2, 3]);
+  const rate = k === 2 ? R(0.5, 1.5) : pick([R(0.6, 2), R(2, 6), R(6, 18)]);
+  const n = r() < 0.3 ? 2 + ((r() * 8) | 0) : 1;
+  const rad = k === 1 && r() < 0.55 ? R(1, 5) : 0;
+  const budget = R(90, 190);                       // target damage per second
+  const m = {
+    k, rate, n, rad,
+    dmg: clamp(budget / (rate * n * (1 + rad / 3)), 2, 120),
+    spread: n > 1 ? R(3, 10) : R(0, 3),
+    spd: pick([R(8, 18), R(20, 45), R(45, 90)]),
+    grav: r() < 0.4 ? R(0.3, 1.5) : 0,
+    bnc: r() < 0.35 ? 1 + ((r() * 8) | 0) : 0,
+    knock: r() < 0.2 ? -R(5, 15) : R(0, 14),
+    self: r() < 0.2 ? R(4, 14) : 0,
+    life: R(1.5, 5),
+    flags: (r() < 0.2 ? F.HOMING : 0) | (r() < 0.12 ? F.PULL : 0) | (r() < 0.12 ? F.STICKY | F.PROX : 0) | (r() < 0.3 ? F.NOIMPACT : 0),
+    ps: (r() * 8) | 0, psz: R(0.15, 0.9), auto: rate > 3 ? 1 : 0, rec: R(0.3, 4), fx: (r() * FXS) | 0,
+    sw: (r() * 5) | 0, sf0: R(8, 200), sf1: R(3, 200), sd: R(0.05, 0.5), sn: r() * 0.8,
+  };
+  if (k === 3) { m.spd = R(6, 12); m.spread = R(15, 25); m.dmg = R(5, 20); m.knock = pick([-1, 1]) * R(12, 25); }
+  const mag = clamp(Math.round(rate * R(2, 5)) * (n > 1 ? 1 : 1), 2, 60);
+  return sanitizeWeapon({
+    name: pick(SYL) + pick(NOUN), hue: (r() * 360) | 0, body: (r() * BODIES) | 0, size: R(0.8, 1.4),
+    parts: (r() * (1 << PARTS)) | 0, mag, res: mag * 5, reload: R(0.8, 2.6),
+    modes: [m, r() < 0.5 ? ZOOM : { ...m, n: clamp(n * 3, 1, 12), rate: rate / 3, cost: Math.min(3, mag), spread: m.spread + 6, auto: 0 }],
+  });
+}
+
+/** Fresh weapon state for a player. */
+export function initWeapons(p) {
+  p.wi = 0; p.cd = 0; p.rl = 0; p.sw = 0; p.fh = 0; p.zoom = 0; p.own = 0;
+  p.mag = new Uint8Array(MAX_WEAPONS); p.res = new Uint16Array(MAX_WEAPONS);
+}
+
+/** Give weapon i (or top up its ammo). Returns true if anything changed. */
+export function giveWeapon(p, defs, i, full) {
+  const d = defs[i];
+  if (!d) return false;
+  const had = (p.own >>> i) & 1, max = d.res;
+  if (had && p.res[i] >= max) return false;
+  if (!had) { p.own |= 1 << i; p.mag[i] = d.mag; }
+  p.res[i] = Math.min(max, p.res[i] + (full ? max : Math.ceil(max / 2)));
+  return true;
+}
+
+/**
+ * One tick of weapon handling (switching, reloading, firing). Shared by server and client prediction;
+ * `fire(modeIndex)` is called when a shot actually leaves the barrel, `fire(-1)` when a reload starts.
+ * inf: unlimited reserve ammo (instagib, training, sandbox).
+ */
+export function wepStep(p, cmd, dt, defs, fire, inf) {
+  if (p.cd > 0) p.cd -= dt;
+  if (p.sw > 0) p.sw -= dt;
+  const want = cmd.w;
+  if (want !== 255 && want !== p.wi && want < defs.length && (p.own >>> want) & 1) {
+    p.wi = want; p.sw = 0.22; p.rl = 0; p.zoom = 0;
+  }
+  const i = p.wi, d = defs[i];
+  if (!d) return;
+  const unlimited = inf || !d.res;
+  if (p.rl > 0) {
+    p.rl -= dt;
+    if (p.rl <= 0) {
+      const need = d.mag - p.mag[i], take = unlimited ? need : Math.min(need, p.res[i]);
+      p.mag[i] += take;
+      if (!unlimited) p.res[i] -= take;
+      p.rl = 0;
+    }
+  } else if ((cmd.b & B.RELOAD || p.mag[i] < d.modes[0].cost) && p.mag[i] < d.mag && (unlimited || p.res[i] > 0) && p.sw <= 0) {
+    p.rl = d.reload;
+    fire(-1);
+  }
+  const alt = d.modes[1];
+  p.zoom = alt && alt.k === K.ZOOM && cmd.b & B.ALT && p.rl <= 0 ? 1 : 0;
+  let mi = -1;
+  if (cmd.b & B.FIRE) mi = 0;
+  else if (cmd.b & B.ALT && alt && alt.k !== K.ZOOM) mi = 1;
+  if (mi >= 0 && p.cd <= 0 && p.sw <= 0 && p.rl <= 0) {
+    const m = d.modes[mi];
+    if ((m.auto || !((p.fh >> mi) & 1)) && p.mag[i] >= m.cost) {
+      p.mag[i] -= m.cost;
+      p.cd = 1 / m.rate;
+      fire(mi);
+    }
+  }
+  p.fh = (cmd.b & B.FIRE ? 1 : 0) | (cmd.b & B.ALT ? 2 : 0);
+}
+
+/** Rough usefulness of a weapon at a given distance: lets bots handle custom weapons they never saw. */
+export function weaponScore(d, dist) {
+  const m = d.modes[0];
+  let s = m.dmg * m.n * m.rate;
+  if (m.k === K.CONE) return dist < m.spd ? 60 : 1;
+  if (m.k === K.PROJ) {
+    s *= clamp(1.6 - dist / (m.spd * 0.9), 0.25, 1.2);           // slow projectiles are bad at range
+    if (m.rad > 1) s *= dist < m.rad * 0.8 ? 0.15 : 1.25;        // don't blow yourself up
+    if (m.grav) s *= dist > 25 ? 0.4 : 1;
+  } else {
+    s *= clamp(1.4 - (m.spread * m.n > 1 ? m.spread : m.spread * 0.6) * dist / 40, 0.15, 1.3);
+    if (m.rate < 1.2 && dist < 6) s *= 0.6;                      // slow hitscan is awkward up close
+  }
+  return s;
+}

@@ -1,0 +1,643 @@
+// Authoritative game simulation: players, weapons, projectiles, pickups, game modes, modifiers.
+// Runs on the dedicated server and, unchanged, inside the browser for offline play.
+import { DT, TICK, B, M, MOD, E, MEDAL, SAY, PK, PHASE, MAX_PLAYERS, MAX_WEAPONS, sanitizeMods } from './defs.js';
+import { clamp, rng, angDiff } from './util.js';
+import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, los, hit, updateDoors, boxFree } from './world.js';
+import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon } from './weapons.js';
+import { buildNav } from './nav.js';
+import { botThink, newBrain } from './bots.js';
+
+const BOT_NAMES = ['Byte', 'Nybble', 'Sector', 'Floppo', 'Bootsy', 'Clicky', 'Parity', 'Kilo', 'Format', 'Readme', 'Autoexec', 'Himem', 'Turbo', 'Chkdsk', 'Defrag', 'Abort'];
+const HIST = 64;
+/** Per-mode defaults: [time limit s, score limit]. */
+const RULES = [[300, 20], [360, 35], [480, 0], [240, 20], [300, 60], [0, 0], [300, 20], [0, 0]];
+const RESPAWN = [15, 30, 25, 12];            // pickup respawn seconds by kind (hp, mega, armor, ammo)
+
+export class Sim {
+  /** cfg: {map, weapons?, mode, mods, bots, skill, adaptive, maxAssist, time, score, seed, training} */
+  constructor(cfg) {
+    this.cfg = cfg;
+    this.mode = clamp(cfg.mode | 0, 0, 7);
+    this.mods = this.mode === M.PARTY ? 0 : sanitizeMods(cfg.mods | 0);
+    this.baseMods = this.mods;
+    this.defs = (cfg.weapons && cfg.weapons.length ? cfg.weapons : WEAPONS).slice(0, MAX_WEAPONS).map(sanitizeWeapon);
+    this.w = buildWorld(cfg.map);
+    this.nav = null;
+    this.ph = physFor(this.mods);
+    this.rnd = rng((cfg.seed | 0) || 12345);
+    this.players = [];
+    this.proj = [];
+    this.pid = 1;
+    this.picks = this.w.picks.map((p) => ({ ...p, t: 0 }));
+    this.ev = [];
+    this.tick = 0;
+    this.phase = PHASE.WARM;
+    this.warm = cfg.training ? 0.5 : 3;
+    this.timeLimit = cfg.time != null ? cfg.time : RULES[this.mode][0];
+    this.scoreLimit = cfg.score || RULES[this.mode][1];
+    this.time = this.timeLimit;
+    this.maxAssist = cfg.maxAssist == null ? 2 : cfg.maxAssist;
+    this.teams = this.mode === M.TDM || this.mode === M.SURV;
+    this.inf = this.mode === M.INSTA || this.mode === M.SAND || !!cfg.training;
+    this.skill = cfg.skill == null ? 2 : cfg.skill;
+    this.adapt = 0;
+    this.botTarget = cfg.bots | 0;
+    this.ts = [0, 0, 0];                       // team scores (index = team)
+    this.hill = 0; this.hillT = 45;
+    this.wave = 0; this.lives = 0; this.mobsLeft = 0; this.waveT = 4;
+    this.modT = 6;
+    this.firstBlood = false;
+    this.winner = null;
+    if (!this.w.hills.length) {                // KOTH works on any map: fall back to a zone at the centre spawn
+      const s = this.w.spawns[0] || { x: 0, y: 0, z: 0 };
+      this.w.hills.push({ x0: s.x - 4, y0: s.y, z0: s.z - 4, x1: s.x + 4, y1: s.y + 3, z1: s.z + 4, cx: s.x, cy: s.y, cz: s.z });
+    }
+  }
+
+  // ---------------------------------------------------------------- players
+
+  byId(id) { for (const p of this.players) if (p.id === id) return p; return null; }
+  freeId() { for (let i = 0; i < 250; i++) if (!this.byId(i)) return i; return -1; }
+
+  addPlayer(name, o = {}) {
+    const id = o.id != null ? o.id : this.freeId();
+    const p = {
+      id, name, team: 0, bot: null, mob: 0, hue: o.hue != null ? o.hue : (id * 67 + 20) % 360,
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0,
+      alive: false, hp: 0, armor: 0, prot: 0, respawn: 0.1, score: 0, kills: 0, deaths: 0, streak: 0, multi: 0, multiT: 0,
+      lastBy: -1, lastByT: 0, nemesis: -1, assist: o.assist | 0, ggl: 0, hurtT: 0, hazT: 0, ping: 0, lag: 0, credit: 8,
+      hist: new Float32Array(HIST * 3), cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 }, ammoDirty: true, away: 0,
+    };
+    initWeapons(p);
+    if (o.bot) { p.bot = newBrain(o.pers, o.skill != null ? o.skill : this.skill, this.rnd); p.mob = o.mob | 0; }
+    p.team = o.team || this.pickTeam(p);
+    this.players.push(p);
+    this.info(p);
+    return p;
+  }
+  info(p) { this.ev.push([E.INFO, p.id, (p.bot ? 1 : 0) | (p.mob ? 2 : 0) | (p.bot ? p.bot.pers << 2 : 0), p.team, p.hue, p.name]); }
+  removePlayer(id) {
+    const i = this.players.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    this.players.splice(i, 1);
+    this.ev.push([E.LEAVE, id]);
+  }
+  pickTeam(p) {
+    if (this.mode === M.SURV) return p.mob ? 2 : 1;
+    if (!this.teams) return 0;
+    let a = 0, b = 0;
+    for (const q of this.players) { if (q.team === 1) a++; else if (q.team === 2) b++; }
+    return a <= b ? 1 : 2;
+  }
+  humans() { let n = 0; for (const p of this.players) if (!p.bot) n++; return n; }
+
+  /** Keep the lobby at botTarget players: add bots when short, drop the weakest bot when a human joins. */
+  balanceBots() {
+    if (this.mode === M.SURV) return;
+    const bots = this.players.filter((p) => p.bot && !p.mob);
+    let want = Math.max(0, Math.min(this.botTarget, MAX_PLAYERS) - this.humans());
+    while (bots.length > want) {
+      bots.sort((a, b) => a.score - b.score);
+      this.removePlayer(bots.shift().id);
+    }
+    for (let n = bots.length; n < want; n++) this.addBot();
+  }
+  addBot(o = {}) {
+    const used = new Set(this.players.map((p) => p.name));
+    const free = BOT_NAMES.filter((n) => !used.has(n));
+    const name = o.name || (free.length ? free[(this.rnd() * free.length) | 0] : 'Bot' + this.players.length);
+    return this.addPlayer(name, { bot: true, pers: o.pers != null ? o.pers : (this.rnd() * 6) | 0, skill: o.skill, team: o.team, mob: o.mob });
+  }
+
+  spawn(p) {
+    const w = this.w, sc = this.ph.scale;
+    let best = null, bs = -1e9;
+    for (const s of w.spawns) {
+      if (this.teams && s.team && s.team !== p.team && this.mode !== M.SURV) continue;
+      if (this.mode === M.SURV && w.spawns.length > 1 && ((s.team === 2) !== !!p.mob) && w.spawns.some((q) => q.team === 2) && w.spawns.some((q) => q.team !== 2)) continue;
+      let d = 40;
+      for (const q of this.players) if (q.alive && q !== p) {
+        const dd = Math.hypot(q.x - s.x, q.z - s.z, q.y - s.y);
+        if (!this.ally(p, q) || dd < 1.5) d = Math.min(d, dd);
+      }
+      const sco = d + this.rnd() * 12;
+      if (sco > bs) { bs = sco; best = s; }
+    }
+    best = best || w.spawns[0] || { x: 0, y: 1, z: 0, rot: 0 };
+    p.x = best.x; p.y = best.y + 0.02; p.z = best.z; p.vx = p.vy = p.vz = 0;
+    p.yaw = p.cmd.yaw = best.rot * Math.PI / 2; p.pitch = p.cmd.pitch = 0;
+    p.spawnYaw = p.yaw;
+    p.alive = true; p.hp = p.mob ? Math.min(150, 50 + this.wave * 10) : 100; p.armor = 0; p.crouch = 0; p.tcd = 0;
+    p.prot = p.mob || this.cfg.training ? 0 : p.assist >= 2 ? 3 : 2;
+    p.hurtT = 0; p.hazT = 0;
+    this.loadout(p);
+    for (let i = 0; i < HIST; i++) { p.hist[i * 3] = p.x; p.hist[i * 3 + 1] = p.y; p.hist[i * 3 + 2] = p.z; }
+    this.ev.push([E.SPAWN, p.id]);
+    void sc;
+  }
+
+  loadout(p) {
+    const defs = this.defs, n = defs.length;
+    initWeapons(p);
+    const only = (i) => { giveWeapon(p, defs, i, true); p.wi = i; };
+    if (this.mode === M.INSTA) only(Math.min(7, n - 1));
+    else if (this.mode === M.GG) only(this.ggWeapon(p.ggl));
+    else if (this.mods & MOD.ROCKETS) only(Math.min(5, n - 1));
+    else if (this.mods & MOD.RANDWEP) only((this.rnd() * n) | 0);
+    else if (this.mode === M.SAND || this.cfg.training) { for (let i = 0; i < n; i++) giveWeapon(p, defs, i, true); p.wi = n > 1 ? 1 : 0; }
+    else if (p.mob) only([0, 0, 2, 1, 3, 10, 8, 5][Math.min(7, (this.rnd() * (2 + this.wave)) | 0)] % n);
+    else { giveWeapon(p, defs, 0, true); if (n > 1) { giveWeapon(p, defs, 1, false); p.wi = 1; } }
+    p.ammoDirty = true;
+  }
+  /** Gun Game ladder: start with the big toys, finish with the humble pistol. */
+  ggWeapon(level) { const n = Math.min(this.defs.length, 12); return clamp(n - 1 - level, 0, n - 1); }
+
+  ally(a, b) { return a !== b && this.teams && a.team === b.team; }
+  eyeY(p) { return p.y + (p.crouch ? PH.eyeC : PH.eye) * this.ph.scale; }
+
+  // ---------------------------------------------------------------- per-player tick
+
+  /** Advance one player by one tick using an input command (movement is client-predictable). */
+  playerCmd(p, cmd) {
+    p.cmd = cmd;
+    if (!p.alive) {
+      if (p.respawn > 0) p.respawn -= DT;
+      else if (this.canRespawn(p)) this.spawn(p);
+      return;
+    }
+    if (this.phase === PHASE.END) return;
+    pmove(this.w, p, cmd, DT, this.ph);
+    if (p.fx & 4) this.ev.push([E.PAD, p.id]);
+    if (p.fx & 8) this.ev.push([E.TELE, p.id, p.x, p.y, p.z]);
+    if (p.y < this.w.killY) return this.kill(p, null, -1, 0);
+    if (p.prot > 0) { p.prot -= DT; if (cmd.b & (B.FIRE | B.ALT)) p.prot = 0; }
+    const c = this.phase === PHASE.WARM ? { ...cmd, b: cmd.b & ~(B.FIRE | B.ALT) } : cmd;
+    const before = p.mag[p.wi], wi = p.wi;
+    wepStep(p, c, DT, this.defs, (mi) => mi >= 0 && this.shoot(p, mi), this.inf);
+    if (p.wi !== wi || p.mag[p.wi] !== before) p.ammoDirty = true;
+  }
+  canRespawn(p) {
+    if (this.phase === PHASE.END) return false;
+    if (this.mode !== M.SURV) return true;
+    if (p.mob) return false;
+    return this.lives > 0;
+  }
+
+  // ---------------------------------------------------------------- shooting
+
+  /** Player box at `lag` ticks in the past (lag compensation for hitscan). */
+  boxAt(q, lag, out) {
+    let x = q.x, y = q.y, z = q.z;
+    if (lag > 0) { const i = ((this.tick - lag) & (HIST - 1)) * 3; x = q.hist[i]; y = q.hist[i + 1]; z = q.hist[i + 2]; }
+    const sc = this.ph.scale, hw = PH.hw * sc * 1.15, h = (q.crouch ? PH.hc : PH.h) * sc;
+    out[0] = x - hw; out[1] = y; out[2] = z - hw; out[3] = x + hw; out[4] = y + h + (this.mods & MOD.BIGHEAD ? 0.5 : 0.1); out[5] = z + hw;
+    out[6] = y + h * 0.76;                     // head line
+    if (this.mods & MOD.BIGHEAD) { out[0] -= 0.25; out[2] -= 0.25; out[3] += 0.25; out[5] += 0.25; out[6] = y + h * 0.6; }
+    return out;
+  }
+
+  /** Server-side aim assist ("bullet magnetism"): bend the shot toward a visible enemy inside a small cone. */
+  assistDir(p, ox, oy, oz, d, m) {
+    const lvl = Math.min(p.assist, this.maxAssist);
+    if (!lvl || p.bot) return;
+    const cone = Math.cos((lvl === 1 ? 2.2 : 6) * Math.PI / 180);
+    let best = cone, bx = 0, by = 0, bz = 0;
+    for (const q of this.players) {
+      if (!q.alive || q === p || this.ally(p, q)) continue;
+      let tx = q.x - ox, ty = q.y + PH.h * this.ph.scale * 0.62 - oy, tz = q.z - oz;
+      const dist = Math.hypot(tx, ty, tz);
+      if (dist < 0.5 || dist > 70) continue;
+      if (m.k === K.PROJ && lvl > 1) {           // generous assist also leads slow projectiles a little
+        const t = Math.min(1, dist / m.spd);
+        tx += q.vx * t; tz += q.vz * t; ty += m.grav * 11 * t * t;
+      }
+      const l = Math.hypot(tx, ty, tz), dot = (tx * d[0] + ty * d[1] + tz * d[2]) / l;
+      if (dot > best && los(this.w, ox, oy, oz, q.x, q.y + 1.1 * this.ph.scale, q.z)) { best = dot; bx = tx / l; by = ty / l; bz = tz / l; }
+    }
+    if (best > cone) { d[0] = bx; d[1] = by; d[2] = bz; }
+  }
+
+  shoot(p, mi) {
+    const def = this.defs[p.wi], m = def.modes[mi], w = this.w;
+    const ox = p.x, oy = this.eyeY(p), oz = p.z;
+    const cp = Math.cos(p.pitch), aim = [cp * Math.cos(p.yaw), Math.sin(p.pitch), cp * Math.sin(p.yaw)];
+    this.assistDir(p, ox, oy, oz, aim, m);
+    const rx = -Math.sin(p.yaw), rz = Math.cos(p.yaw);                     // right vector
+    const ux = -aim[1] * rz, uy = aim[0] * rz - aim[2] * rx, uz = aim[1] * rx; // up = right x aim
+    const botErr = p.bot ? p.bot.spreadAdd : 0;
+    const spread = Math.tan((m.spread + botErr) * Math.PI / 180);
+    const bigboom = this.mods & MOD.BIGBOOM ? 1.8 : 1;
+    if (m.self) { p.vx -= aim[0] * m.self; p.vy -= aim[1] * m.self * 0.8; p.vz -= aim[2] * m.self; if (aim[1] < -0.2) p.ground = false; }
+
+    if (m.k === K.CONE) {
+      const cos = Math.cos(m.spread * Math.PI / 180);
+      for (const q of this.players) {
+        if (!q.alive || q === p || this.ally(p, q)) continue;
+        const tx = q.x - ox, ty = q.y + 0.9 - oy, tz = q.z - oz, d = Math.hypot(tx, ty, tz);
+        if (d > m.spd || (tx * aim[0] + ty * aim[1] + tz * aim[2]) / d < cos || !los(w, ox, oy, oz, q.x, q.y + 0.9, q.z)) continue;
+        const f = m.knock * (1 - 0.5 * d / m.spd);
+        this.push(q, (tx / d) * f, Math.abs(f) * 0.45, (tz / d) * f);
+        this.damage(q, m.dmg, p, p.wi, 0, q.x, q.y + 1, q.z);
+      }
+      this.ev.push([E.CONE, p.id, p.wi, mi]);
+      return;
+    }
+    const ends = [];
+    for (let i = 0; i < m.n; i++) {
+      const a = (this.rnd() - this.rnd()) * spread, b = (this.rnd() - this.rnd()) * spread;
+      let dx = aim[0] + rx * a + ux * b, dy = aim[1] + uy * b, dz = aim[2] + rz * a + uz * b;
+      const l = Math.hypot(dx, dy, dz);
+      dx /= l; dy /= l; dz /= l;
+      if (m.k === K.PROJ) {
+        // start slightly in front of the eye, but never inside a wall
+        const t = Math.min(0.6, rayWorld(w, ox, oy, oz, dx, dy, dz, 0.7) - 0.1);
+        this.spawnProj(p, mi, ox + dx * t, oy - 0.12 + dy * t, oz + dz * t, dx * m.spd, dy * m.spd, dz * m.spd);
+        continue;
+      }
+      const pierce = m.k === K.BEAM;
+      const tw = rayWorld(w, ox, oy, oz, dx, dy, dz, 300);
+      let end = tw;
+      const bx = [];
+      const hits = [];
+      for (const q of this.players) {
+        if (!q.alive || q === p || this.ally(p, q)) continue;
+        this.boxAt(q, p.lag, bx);
+        const t = rayBox(ox, oy, oz, dx, dy, dz, bx[0], bx[1], bx[2], bx[3], bx[4], bx[5], tw);
+        if (t >= 0) hits.push([t, q, oy + dy * (t + 0.25) > bx[6]]);
+      }
+      hits.sort((a, b) => a[0] - b[0]);
+      for (const [t, q, head] of hits) {
+        let dmg = m.dmg * (head ? m.head : 1);
+        if (!pierce && m.spread > 2 && t > 12) dmg *= clamp(1.4 - t / 30, 0.4, 1);   // scatter guns fall off
+        if (m.knock) this.push(q, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
+        this.damage(q, dmg, p, p.wi, head ? 1 : 0, ox + dx * t, oy + dy * t, oz + dz * t, t);
+        if (!pierce) { end = t; break; }
+      }
+      const ex = ox + dx * end, ey = oy + dy * end, ez = oz + dz * end;
+      ends.push(ex, ey, ez);
+      if (m.rad > 0 && end < 299) this.explode(ex - dx * 0.1, ey - dy * 0.1, ez - dz * 0.1, m, p, p.wi, bigboom);
+    }
+    if (ends.length) this.ev.push([E.SHOT, p.id, p.wi, mi, ends]);
+  }
+
+  push(q, x, y, z) {
+    q.vx += x; q.vy += y; q.vz += z;
+    if (q.vy > 1) { q.ground = false; q.coy = 0; }
+  }
+
+  spawnProj(p, mi, x, y, z, vx, vy, vz) {
+    if (this.proj.length > 220) this.endProj(this.proj[0], false);
+    const m = this.defs[p.wi].modes[mi];
+    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0 };
+    this.proj.push(pr);
+    this.ev.push([E.PSPAWN, pr.id, p.id, p.wi, mi, x, y, z, vx, vy, vz]);
+  }
+  endProj(pr, boom) {
+    const i = this.proj.indexOf(pr);
+    if (i < 0) return;
+    this.proj.splice(i, 1);
+    const big = boom && pr.m.rad > 0;
+    this.ev.push([E.PEND, pr.id, pr.x, pr.y, pr.z, big ? 1 : 0]);
+    if (big) this.explode(pr.x, pr.y, pr.z, pr.m, this.byId(pr.o), pr.wi, this.mods & MOD.BIGBOOM ? 1.8 : 1, pr);
+  }
+
+  stepProj(pr) {
+    const m = pr.m, w = this.w, owner = this.byId(pr.o);
+    pr.age += DT; pr.life -= DT;
+    if (pr.life <= 0) return this.endProj(pr, true);
+    const foe = (q) => q.alive && (q.id !== pr.o ? !(owner && this.ally(owner, q)) : false);
+    if (!pr.stuck) {
+      if (m.flags & F.HOMING && pr.age > 0.15) {
+        let best = null, bd = 16;
+        for (const q of this.players) {
+          if (!foe(q)) continue;
+          const d = Math.hypot(q.x - pr.x, q.y + 1 - pr.y, q.z - pr.z);
+          if (d < bd && los(w, pr.x, pr.y, pr.z, q.x, q.y + 1, q.z)) { bd = d; best = q; }
+        }
+        if (best) {
+          const sp = Math.hypot(pr.vx, pr.vy, pr.vz) || 1, k = 3.2 * DT;
+          let tx = best.x - pr.x, ty = best.y + 1 - pr.y, tz = best.z - pr.z;
+          const l = Math.hypot(tx, ty, tz) || 1;
+          pr.vx += ((tx / l) * sp - pr.vx) * k; pr.vz += ((tz / l) * sp - pr.vz) * k;
+          if (!m.grav) pr.vy += ((ty / l) * sp - pr.vy) * k;
+        }
+      }
+      pr.vy -= PH.grav * m.grav * DT * (this.mods & MOD.MOON ? 0.32 : 1);
+      const sp = Math.hypot(pr.vx, pr.vy, pr.vz), len = sp * DT;
+      if (sp > 1e-4) {
+        const dx = pr.vx / sp, dy = pr.vy / sp, dz = pr.vz / sp;
+        const tw = rayWorld(w, pr.x, pr.y, pr.z, dx, dy, dz, len);
+        const nx = hit.nx, ny = hit.ny, nz = hit.nz, hs = hit.s;
+        let tp = tw, victim = null;
+        const bx = [], r = m.psz * 0.5;
+        for (const q of this.players) {
+          if (!q.alive || (q.id === pr.o && (pr.age < 0.25 || !m.rad)) || (owner && this.ally(owner, q))) continue;
+          this.boxAt(q, 0, bx);
+          const t = rayBox(pr.x, pr.y, pr.z, dx, dy, dz, bx[0] - r, bx[1] - r, bx[2] - r, bx[3] + r, bx[4] + r, bx[5] + r, tp);
+          if (t >= 0 && t <= tp) { tp = t; victim = q; }
+        }
+        if (victim) {
+          pr.x += dx * tp; pr.y += dy * tp; pr.z += dz * tp;
+          if (!m.rad) {
+            if (m.knock) this.push(victim, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
+            this.damage(victim, m.dmg, owner, pr.wi, 0, pr.x, pr.y, pr.z, 0, pr);
+          }
+          pr.direct = victim;
+          return this.endProj(pr, true);
+        }
+        if (hs) {
+          pr.x += dx * tw + nx * 0.03; pr.y += dy * tw + ny * 0.03; pr.z += dz * tw + nz * 0.03;
+          if (m.flags & F.STICKY) { pr.stuck = true; pr.vx = pr.vy = pr.vz = 0; this.ev.push([E.PBOUNCE, pr.id, pr.x, pr.y, pr.z, 0, 0, 0]); }
+          else if (pr.bnc > 0 || m.flags & F.NOIMPACT) {
+            const dot = pr.vx * nx + pr.vy * ny + pr.vz * nz, e = m.grav ? 0.55 : 1;
+            pr.vx = (pr.vx - 2 * dot * nx) * (m.grav ? 0.8 : 1); pr.vy = (pr.vy - 2 * dot * ny) * e; pr.vz = (pr.vz - 2 * dot * nz) * (m.grav ? 0.8 : 1);
+            if (pr.bnc > 0) pr.bnc--;
+            else { pr.vx *= 0.5; pr.vz *= 0.5; if (Math.hypot(pr.vx, pr.vy, pr.vz) < 1.5) { pr.stuck = true; pr.vx = pr.vy = pr.vz = 0; } }
+            if (m.flags & F.HOMING && m.grav && ny > 0.5) pr.vy = Math.max(pr.vy, 4.5);     // ducks hop along the floor
+            this.ev.push([E.PBOUNCE, pr.id, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz]);
+          } else return this.endProj(pr, true);
+        } else { pr.x += pr.vx * DT; pr.y += pr.vy * DT; pr.z += pr.vz * DT; }
+      }
+      if (pr.y < w.killY) return this.endProj(pr, false);
+      if (m.flags & F.HOMING && ++pr.sync % 6 === 0) this.ev.push([E.PBOUNCE, pr.id, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz]);
+    }
+    if (m.flags & (F.PROX | F.PULL) && pr.age > 0.5) {
+      const R = m.flags & F.PULL ? 7 : Math.max(1.6, m.rad * 0.45);
+      for (const q of this.players) {
+        if (!foe(q)) continue;
+        const dx = pr.x - q.x, dy = pr.y - (q.y + 0.9), dz = pr.z - q.z, d = Math.hypot(dx, dy, dz);
+        if (d > R) continue;
+        if (m.flags & F.PULL) {
+          if (d > 0.6 && los(w, pr.x, pr.y, pr.z, q.x, q.y + 0.9, q.z)) { const a = 46 * (1 - d / R) * DT / d; this.push(q, dx * a, dy * a + 0.25 * DT * 22, dz * a); }
+        } else if (los(w, pr.x, pr.y, pr.z, q.x, q.y + 0.9, q.z)) return this.endProj(pr, true);
+      }
+    }
+  }
+
+  explode(x, y, z, m, owner, wi, scale, pr) {
+    const R = m.rad * scale;
+    this.ev.push([E.BOOM, x, y, z, R, wi]);
+    for (const q of this.players) {
+      if (!q.alive || (owner && this.ally(owner, q))) continue;
+      const h = PH.h * this.ph.scale;
+      const cx = q.x, cy = clamp(y, q.y + 0.2, q.y + h - 0.2), cz = q.z;
+      const dx = cx - x, dy = cy - y, dz = cz - z;
+      const d = Math.max(0, Math.hypot(dx, dy, dz) - 0.4);
+      const direct = pr && pr.direct === q;
+      if (d >= R || (!direct && !los(this.w, x, y, z, q.x, q.y + h * 0.6, q.z) && !los(this.w, x, y, z, q.x, q.y + 0.15, q.z))) continue;
+      const f = direct ? 1 : 1 - d / R, self = q === owner;
+      const l = Math.hypot(dx, dy + 0.6, dz) || 1, kn = m.knock * (0.35 + 0.65 * f) * (self ? 1.15 : 1);
+      this.push(q, (dx / l) * kn, ((dy + 0.6) / l) * kn * (m.knock < 0 ? 0.3 : 1) + (m.knock > 0 ? 1.5 * f : 0), (dz / l) * kn);
+      this.damage(q, m.dmg * (0.2 + 0.8 * f) * (self ? 0.35 : 1), owner, wi, 0, cx, cy, cz, 0, pr);
+    }
+  }
+
+  // ---------------------------------------------------------------- damage, kills, score
+
+  damage(q, amt, by, wi, flags, x, y, z, dist = 0, pr = null) {
+    if (!q.alive || q.prot > 0 || this.phase !== PHASE.PLAY) return;
+    if (by && by.bot && !q.bot) amt *= by.bot.dmgScale;          // beginner bots hit softer
+    if (this.mode === M.INSTA && by && by !== q) amt = 1000;
+    if (this.cfg.training && !q.bot) amt = 0;
+    let absorbed = 0;
+    if (q.armor > 0 && amt < 900) { absorbed = Math.min(q.armor, amt * 0.5); q.armor -= absorbed; }
+    const dealt = Math.max(0, amt - absorbed);
+    q.hp -= dealt;
+    q.hurtT = 5;
+    if (by && by !== q) { q.lastBy = by.id; q.lastByT = 8; }
+    const dead = q.hp <= 0;
+    this.ev.push([E.HIT, q.id, by ? by.id : 255, Math.min(255, Math.round(dealt + absorbed)), flags | (dead ? 2 : 0) | (absorbed ? 4 : 0), x, y, z]);
+    if (dead) this.kill(q, by, wi, flags, dist, pr);
+  }
+
+  kill(q, by, wi, flags, dist = 0, pr = null) {
+    if (!q.alive) return;
+    q.alive = false; q.hp = 0; q.deaths++;
+    q.respawn = this.mode === M.SURV ? 3 : 1.6;
+    if (!by || by === q) {                       // fell off / own explosion: credit a recent attacker
+      const a = q.lastByT > 0 ? this.byId(q.lastBy) : null;
+      if (a && a !== q) by = a; else by = null;
+    }
+    let medals = 0;
+    const endStreak = q.streak;
+    q.streak = 0;
+    if (by) {
+      by.kills++; by.streak++;
+      if (flags & 1) medals |= MEDAL.HEAD;
+      if (by.multiT > 0) { by.multi++; medals |= by.multi >= 2 ? MEDAL.MULTI : MEDAL.DOUBLE; } else by.multi = 0;
+      by.multiT = 3.2;
+      if (by.streak === 3) medals |= MEDAL.STREAK3; else if (by.streak === 5) medals |= MEDAL.STREAK5; else if (by.streak === 8) medals |= MEDAL.STREAK8;
+      if (!this.firstBlood) { this.firstBlood = true; medals |= MEDAL.FIRST; }
+      if (by.nemesis === q.id) { medals |= MEDAL.REVENGE; by.nemesis = -1; }
+      if (!q.ground && pr && pr.m.rad > 0 && q.vy !== 0) medals |= MEDAL.AIR;
+      if (dist > 40) medals |= MEDAL.LONG;
+      if (pr && pr.m.ps === 3) medals |= MEDAL.DUCK;
+      if (endStreak >= 3) medals |= MEDAL.ENDER;
+      if (by.deathsRow >= 3) medals |= MEDAL.COMEBACK;
+      by.deathsRow = 0;
+      q.nemesis = by.id;
+      this.scoreKill(by, q, wi);
+      if (!by.bot && q.bot && this.cfg.adaptive) this.adapt = clamp(this.adapt + 0.2, -2.5, 1.5);
+      if (by.bot && !q.bot && this.cfg.adaptive) this.adapt = clamp(this.adapt - 0.35, -2.5, 1.5);
+    } else {
+      if (this.mode === M.GG) { q.ggl = Math.max(0, q.ggl - 1); }
+      else if (this.mode !== M.KOTH && this.mode !== M.SURV) q.score = Math.max(0, q.score - 1);
+    }
+    q.deathsRow = (q.deathsRow || 0) + 1;
+    if (this.mode === M.SURV && !q.mob) this.lives = Math.max(0, this.lives - 1);
+    this.ev.push([E.KILL, by ? by.id : 255, q.id, wi < 0 ? 255 : wi, medals]);
+    if (q.mob) this.removeLater = (this.removeLater || []).concat(q.id);
+  }
+
+  scoreKill(by, q, wi) {
+    switch (this.mode) {
+      case M.TDM: by.score++; this.ts[by.team]++; break;
+      case M.GG:
+        by.score++; by.ggl++;
+        if (by.ggl >= Math.min(this.defs.length, 12)) { this.finish(by.id, 0); break; }
+        this.ev.push([E.SAY, SAY.GG_LEVEL, by.id, by.ggl]);
+        if (by.alive) { const hp = by.hp, ar = by.armor; this.loadout(by); by.hp = hp; by.armor = ar; }
+        break;
+      case M.KOTH: break;
+      case M.SURV: by.score += 1 + (q.mob ? this.wave : 0); break;
+      default: by.score++;
+    }
+  }
+
+  finish(who, kind) {
+    if (this.phase === PHASE.END) return;
+    this.phase = PHASE.END;
+    this.winner = [kind, who];
+    this.ev.push([E.END, kind, who]);
+  }
+
+  // ---------------------------------------------------------------- world tick
+
+  step() {
+    const w = this.w;
+    this.tick++;
+    if (this.removeLater) { for (const id of this.removeLater) this.removePlayer(id); this.removeLater = null; }
+    if (this.phase === PHASE.WARM) {
+      this.warm -= DT;
+      if (this.warm <= 0) { this.phase = PHASE.PLAY; this.ev.push([E.SAY, SAY.WARMUP, 0, 0]); if (this.mode === M.SURV) this.lives = 2 + this.humans(); }
+    }
+    // bots think and move exactly like players do
+    let needNav = false;
+    for (const p of this.players) if (p.bot) needNav = true;
+    if (needNav && !this.nav) this.nav = buildNav(w);
+    for (let i = this.players.length - 1; i >= 0; i--) {
+      const p = this.players[i];
+      if (p.bot) this.playerCmd(p, botThink(this, p));
+    }
+    for (let i = this.proj.length - 1; i >= 0; i--) if (this.proj[i]) this.stepProj(this.proj[i]);
+    updateDoors(w, this.players, DT);
+
+    const playing = this.phase === PHASE.PLAY;
+    for (const p of this.players) {
+      const hi = (this.tick & (HIST - 1)) * 3;
+      p.hist[hi] = p.x; p.hist[hi + 1] = p.y; p.hist[hi + 2] = p.z;
+      if (p.multiT > 0) p.multiT -= DT;
+      if (p.lastByT > 0) p.lastByT -= DT;
+      if (!p.alive) continue;
+      // hazards
+      if (playing) {
+        let inHaz = false;
+        for (const h of w.hazards) if (p.x > h.x0 && p.x < h.x1 && p.z > h.z0 && p.z < h.z1 && p.y < h.y1 + 0.1 && p.y + 1 > h.y0) inHaz = true;
+        if (inHaz) { p.hazT -= DT; if (p.hazT <= 0) { p.hazT = 0.3; this.damage(p, 12, null, -1, 0, p.x, p.y + 0.2, p.z); } } else p.hazT = 0;
+      }
+      // gentle regeneration keeps beginners in the fight
+      if (p.hurtT > 0) p.hurtT -= DT;
+      else if (p.hp < 100 && playing && this.mode !== M.INSTA) p.hp = Math.min(100, p.hp + 6 * DT);
+      // pickups
+      for (let i = 0; i < this.picks.length; i++) {
+        const k = this.picks[i];
+        if (k.t > 0 || Math.abs(k.x - p.x) > 1.1 || Math.abs(k.z - p.z) > 1.1 || k.y - p.y > 1.6 || p.y - k.y > 1.2) continue;
+        if (this.take(p, k.kind)) {
+          k.t = k.kind >= PK.WEAPON ? 10 : RESPAWN[k.kind] || 15;
+          this.ev.push([E.PICK, p.id, i, k.kind]);
+        }
+      }
+    }
+    for (let i = 0; i < this.picks.length; i++) {
+      const k = this.picks[i];
+      if (k.t > 0) { k.t -= DT; if (k.t <= 0) { k.t = 0; this.ev.push([E.PRESP, i]); } }
+    }
+    if (playing) this.modeStep();
+  }
+
+  take(p, kind) {
+    if (p.mob) return false;
+    const locked = this.mode === M.INSTA || this.mode === M.GG || this.mods & (MOD.ROCKETS | MOD.RANDWEP);
+    if (kind === PK.HP) { if (p.hp >= 100) return false; p.hp = Math.min(100, p.hp + 35); return true; }
+    if (kind === PK.MEGA) { if (p.hp >= 200) return false; p.hp = Math.min(200, p.hp + 100); return true; }
+    if (kind === PK.ARMOR) { if (p.armor >= 100) return false; p.armor = Math.min(100, p.armor + 50); return true; }
+    if (kind === PK.AMMO) {
+      let any = false;
+      for (let i = 0; i < this.defs.length; i++) if ((p.own >>> i) & 1) any = giveWeapon(p, this.defs, i, false) || any;
+      p.ammoDirty = p.ammoDirty || any;
+      return any;
+    }
+    if (locked) return false;
+    const i = kind - PK.WEAPON;
+    if (!giveWeapon(p, this.defs, i, false)) return false;
+    p.ammoDirty = true;
+    return true;
+  }
+
+  setMods(m) {
+    this.mods = sanitizeMods(m) & ~MOD.CHAOS;
+    this.ph = physFor(this.mods);
+    this.ev.push([E.SAY, SAY.MODS, this.mods & 255, this.mods >> 8]);
+    if (this.mods & (MOD.ROCKETS | MOD.RANDWEP)) for (const p of this.players) if (p.alive) { const hp = p.hp, a = p.armor; this.loadout(p); p.hp = hp; p.armor = a; }
+  }
+
+  modeStep() {
+    const mode = this.mode;
+    if (this.timeLimit) {
+      const before = this.time;
+      this.time -= DT;
+      if (before > 60 && this.time <= 60) this.ev.push([E.SAY, SAY.LAST_MIN, 0, 0]);
+      if (this.time <= 0) { this.time = 0; return this.finishByScore(); }
+    }
+    // rotating random modifiers (Party mode, or the Chaos modifier in any mode)
+    if (mode === M.PARTY || this.baseMods & MOD.CHAOS) {
+      this.modT -= DT;
+      if (this.modT <= 0) {
+        this.modT = mode === M.PARTY ? 40 : 20;
+        let m = 0;
+        const n = this.baseMods & MOD.CHAOS ? 3 : 1 + ((this.rnd() * 2) | 0);
+        for (let i = 0; i < n; i++) m |= 1 << ((this.rnd() * 9) | 0);
+        this.setMods(m);
+      }
+    }
+    if (mode === M.KOTH) {
+      const hills = this.w.hills;
+      this.hillT -= DT;
+      if (this.hillT <= 0 && hills.length > 1) { this.hillT = 45; this.hill = (this.hill + 1) % hills.length; this.ev.push([E.SAY, SAY.HILL_MOVE, this.hill, 0]); }
+      const h = hills[this.hill % hills.length];
+      let owner = null, contested = false;
+      for (const p of this.players) {
+        if (!p.alive || p.x < h.x0 || p.x > h.x1 || p.z < h.z0 || p.z > h.z1 || p.y < h.y0 - 0.5 || p.y > h.y1) continue;
+        if (owner && owner !== p) contested = true;
+        owner = owner || p;
+      }
+      this.hillOwner = owner && !contested ? owner.id : contested ? 254 : 255;
+      if (owner && !contested) {
+        owner.hillAcc = (owner.hillAcc || 0) + DT;
+        if (owner.hillAcc >= 1) { owner.hillAcc -= 1; owner.score++; }
+        if (owner.score >= this.scoreLimit) return this.finish(owner.id, 0);
+      }
+    } else if (mode === M.SURV) this.survStep();
+    else if (mode === M.TDM) { if (this.ts[1] >= this.scoreLimit) this.finish(1, 1); else if (this.ts[2] >= this.scoreLimit) this.finish(2, 1); }
+    else if (this.scoreLimit && mode !== M.GG && mode !== M.SAND) {
+      for (const p of this.players) if (p.score >= this.scoreLimit) return this.finish(p.id, 0);
+    }
+  }
+
+  finishByScore() {
+    if (this.mode === M.TDM) return this.finish(this.ts[1] === this.ts[2] ? 0 : this.ts[1] > this.ts[2] ? 1 : 2, 1);
+    if (this.mode === M.SURV) return this.finish(this.wave, 2);
+    let best = null;
+    for (const p of this.players) if (!best || p.score > best.score || (p.score === best.score && p.deaths < best.deaths)) best = p;
+    this.finish(best ? best.id : 255, 0);
+  }
+
+  survStep() {
+    const mobs = this.players.filter((p) => p.mob), humans = this.players.filter((p) => !p.mob);
+    if (!humans.length) return;
+    if (this.lives <= 0 && !humans.some((p) => p.alive)) return this.finish(this.wave, 2);
+    if (this.mobsLeft <= 0 && !mobs.length) {
+      // between waves
+      this.waveT -= DT;
+      if (this.waveT <= 0) {
+        this.wave++;
+        this.mobsLeft = Math.min(40, 2 + this.wave * 2 + humans.length);
+        this.spawnT = 0;
+        this.ev.push([E.SAY, SAY.WAVE, this.wave, this.mobsLeft]);
+      }
+      return;
+    }
+    this.spawnT -= DT;
+    if (this.mobsLeft > 0 && this.spawnT <= 0 && mobs.length < Math.min(10, 3 + humans.length * 2 + (this.wave >> 1))) {
+      this.spawnT = 0.9;
+      this.mobsLeft--;
+      const m = this.addBot({ mob: 1, team: 2, pers: this.rnd() < 0.7 ? 0 : 3, skill: clamp(this.skill - 1.5 + this.wave * 0.25, 0, 4), name: 'Glitch ' + ((this.rnd() * 900 + 100) | 0) });
+      m.hue = 0;
+      this.spawn(m);
+    }
+    if (this.mobsLeft <= 0 && mobs.length === 0) {
+      this.waveT = 5;
+      this.lives = Math.min(9, this.lives + 1);
+      for (const p of humans) if (p.alive) p.hp = Math.min(200, Math.max(p.hp, 100));
+      this.ev.push([E.SAY, SAY.WAVE_CLEAR, this.wave, this.lives]);
+    }
+  }
+}
+
+/** Effective movement speed etc. are in world.js; this helper exposes the view direction for callers. */
+export function aimVec(yaw, pitch, out) {
+  const cp = Math.cos(pitch);
+  out[0] = cp * Math.cos(yaw); out[1] = Math.sin(pitch); out[2] = cp * Math.sin(yaw);
+  return out;
+}
+export { angDiff, boxFree, TICK };
