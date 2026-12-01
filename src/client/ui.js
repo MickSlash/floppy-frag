@@ -216,7 +216,6 @@ export class UI {
       h('div.cols',
         host ? this.btn('start', () => net.op('start', { force: true }), 'big') : this.btn(me.ready ? 'notready' : 'ready', () => net.op('ready', { r: !me.ready }), 'big'),
         this.btn('leave', () => { net.op('leave'); net.close(); this.main(); }, 'ghost'))));
-    this.root.lastChild.lastChild.remove();   // lobby has its own leave button instead of "back"
   }
 
   // ---------------------------------------------------------------- pause / end

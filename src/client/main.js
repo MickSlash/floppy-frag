@@ -81,7 +81,10 @@ function boot() {
   window.addEventListener('gesturestart', (e) => e.preventDefault());       // no pinch-zoom of the page on iOS
   setInterval(() => app.net.ping(), 1000);
   app.ui.main();
-  if (/^#[A-Za-z2-9]{5}$/.test(location.hash) && set.preset >= 0) app.ui.friends();
+  // invite links: #CODE opens the join screen (also when the link is followed on an already open page)
+  const invite = () => { if (/^#[A-Za-z2-9]{5}$/.test(location.hash) && set.preset >= 0 && !app.game.active) app.ui.friends(); };
+  window.addEventListener('hashchange', invite);
+  invite();
 
   let last = performance.now(), slow = 0, fast = 0, skip = false;
   const frame = (now) => {

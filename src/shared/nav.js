@@ -8,8 +8,16 @@ export const EDGE = { WALK: 0, DROP: 1, JUMP: 2, PAD: 3, TELE: 4 };
 const HW = 0.36, HH = 1.7;
 
 export function buildNav(w) {
-  const ox = Math.floor(w.x0) - 1, oz = Math.floor(w.z0) - 1;
-  const nx = Math.ceil(w.x1) + 1 - ox, nz = Math.ceil(w.z1) + 1 - oz;
+  // Maps sit on a 0.5 m grid but cells are 1 m: shift the cell grid by half a metre on an axis when most solid
+  // edges there lie on x.5 coordinates, so that edges fall between cells instead of through their centres
+  // (a centre exactly on a ledge edge is neither on the ledge nor free beside it, which cuts the ledge off).
+  let hx = 0, hz = 0;
+  for (const s of w.solids) {
+    hx += ((s.x0 % 1 ? 1 : -1) + (s.x1 % 1 ? 1 : -1)) * (s.z1 - s.z0);   // weighted by edge length
+    hz += ((s.z0 % 1 ? 1 : -1) + (s.z1 % 1 ? 1 : -1)) * (s.x1 - s.x0);
+  }
+  const ox = Math.floor(w.x0) - (hx > 0 ? 1.5 : 1), oz = Math.floor(w.z0) - (hz > 0 ? 1.5 : 1);
+  const nx = Math.ceil(w.x1 - ox) + 1, nz = Math.ceil(w.z1 - oz) + 1;
   const nav = { ox, oz, nx, nz, x: [], y: [], z: [], haz: [], adj: [], cells: new Array(nx * nz) };
   const doors = w.doors.map((d) => d.open);
   w.doors.forEach((d) => (d.open = 1));              // bots treat doors as passages (they open on approach)

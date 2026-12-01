@@ -27,7 +27,7 @@ function mode(o) {
   for (const [k, lo, hi, sc, d] of MF) m[k] = o && o[k] != null ? o[k] : d;
   return m;
 }
-function sanMode(o, alt) {
+function sanMode(o, alt, mag) {
   if (!o || typeof o !== 'object') return alt ? null : mode();
   const m = {};
   for (const [k, lo, hi, sc, d] of MF) {
@@ -36,12 +36,14 @@ function sanMode(o, alt) {
     m[k] = Math.round(clamp(v, lo, hi) * sc) / sc;   // snap to wire precision so codes round-trip exactly
   }
   if (m.k === K.ZOOM && !alt) m.k = K.HIT;
+  m.cost = Math.min(m.cost, mag);                  // a shot cannot cost more than the magazine (clamp BEFORE the budget, which divides by cost)
   if (m.knock < 0 && m.k !== K.PROJ && m.k !== K.CONE) m.knock = 0;
   // Power budget: keeps custom weapons absurd but playable (no instant-kill machine guns).
   if (m.k !== K.ZOOM) {
-    const boom = m.k === K.PROJ || m.k === K.HIT ? 1 + m.rad / 3 : 1;
+    if (m.k === K.CONE) m.rad = 0;                              // shove blasts never explode
+    const boom = 1 + m.rad / 3;                                 // explosions count for every kind that can cause them
     const power = m.dmg * m.n * m.rate * boom / m.cost * (m.k === K.BEAM ? 1.6 : 1);
-    if (power > 420) m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
+    if (power > 420.0001) m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
   }
   return m;
 }
@@ -50,10 +52,8 @@ function sanMode(o, alt) {
 export function sanitizeWeapon(o) {
   o = o && typeof o === 'object' ? o : {};
   const num = (v, lo, hi, d) => (Number.isFinite(+v) ? clamp(+v, lo, hi) : d);
-  const m0 = sanMode(o.modes && o.modes[0], false), m1 = sanMode(o.modes && o.modes[1], true);
   const mag = Math.round(num(o.mag, 1, 200, 10));
-  m0.cost = Math.min(m0.cost, mag);
-  if (m1) m1.cost = Math.min(m1.cost, mag);
+  const m0 = sanMode(o.modes && o.modes[0], false, mag), m1 = sanMode(o.modes && o.modes[1], true, mag);
   return {
     name: cleanName(o.name, 18) || 'Thing',
     hue: Math.round(num(o.hue, 0, 359, 200)),

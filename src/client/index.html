@@ -7,6 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b1f3b">
 <meta name="ff-size" content="__BUILD_SIZE__">
+<link rel="icon" href="data:,">
 <title>FLOPPY FRAG</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -86,6 +87,43 @@ details{border-top:2px solid #3c4170;padding:.3em 0}summary{cursor:pointer;font-
 .side.left{right:auto;left:calc(6px + env(safe-area-inset-left))}
 .sw{display:inline-block;width:30px;height:30px;border-radius:6px;border:2px solid #1b1f3b;margin:2px;cursor:pointer}.sw.on{border-color:#fff;outline:2px solid #f5d547}
 textarea{width:100%;max-width:100%;min-height:64px;font:12px monospace;word-break:break-all}
+/* map editor */
+#ui.mapedit{background:none;pointer-events:none;overflow:hidden}
+.me .side{display:none;z-index:2}.me .side.on{display:block}
+.me .me-val{bottom:auto;max-height:60vh;width:min(320px,92vw)}
+.me .bar button:disabled{opacity:.4}
+.me-tools{flex-wrap:nowrap;overflow-x:auto;touch-action:pan-x}.me-tools button{flex:none}
+.me-lv{min-width:3.6em;text-align:center}
+.me-st,.me-g{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin:.2em 0}
+.me-st>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.me-st b{min-width:3em;text-align:center}.me-st input{flex:1;min-width:0;max-width:none}
+.me .side button{min-width:40px;min-height:40px;padding:.3em .6em;margin:2px}.me .side button.big{font-size:1em}
+.me h3{margin:.6em 0 .2em;font-size:.95em;color:#aab0d6}.me p{margin:.3em 0}
+.me-ok{color:#8be28b}.me-e,.me .side button.me-e{color:#ff8a7a}.me-w,.me .side button.me-w{color:#f5d547}
+.me .bar button.me-e{background:#c0392b;border-color:#7d241b;color:#fff}.me .bar button.me-w{background:#8a7a1c;border-color:#5c5110;color:#fff}
+.me .side button.ghost{display:block;width:100%;text-align:left}.me .me-st button.ghost,.me .me-g button.ghost{display:inline-block;width:auto}
+@media(max-width:900px){.me-l{display:none}.me .side{top:56px;bottom:56px;width:min(330px,92vw)}}
+/* weapon editor */
+#ui.wepedit{background:none;pointer-events:none;overflow:hidden}
+.we{position:fixed;inset:0;display:flex;gap:6px;pointer-events:none;font-size:.9em;padding:calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left))}
+.we-left{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:4px}
+.we-left>*{pointer-events:auto}
+.we .bar button{font-size:.78em;padding:.3em .45em;white-space:nowrap}
+.we-view{flex:1;min-height:40px;touch-action:none;cursor:grab}
+.we-stats{background:rgba(27,31,59,.88);border-radius:12px;padding:.35em .7em;font-size:.9em}
+.we-stats b{color:#f5d547}
+.we-warn{display:block;color:#ffb35c}
+.we-panel{width:min(410px,52%);min-height:0;background:rgba(38,42,82,.95);border:3px solid #3c4170;border-radius:14px;padding:.1em .7em;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;pointer-events:auto}
+.we-panel details:first-child{border-top:0}
+.we-panel h3{margin:.7em 0 .2em;font-size:.95em;color:#aab0d6}
+.we-panel select,.we-panel input[type=text]{min-width:0;flex:1;max-width:62%}
+.we-n{margin:.35em 0}
+.we-n>div{display:flex;align-items:center;justify-content:space-between;gap:.3em}
+.we-n b.we-cut{color:#ffb35c}
+.we-n input{flex:1;width:auto;max-width:none;min-width:0;height:32px}
+.we-n button{min-height:32px;width:34px;padding:0;margin:0;flex:none}
+.we-hue{display:flex;align-items:flex-end;gap:.4em}.we-hue .we-n{flex:1}
+.we-code{-webkit-user-select:all;user-select:all}
+@media(orientation:portrait){.we{flex-direction:column}.we-panel{width:auto;height:56%}}
 </style>
 </head>
 <body class="menu">

@@ -53,7 +53,7 @@ export class Game {
   stop() {
     if (this.level) { this.R.free(this.level.solid); this.R.free(this.level.glow); this.level = null; }
     for (const [k, m] of this.cache) if (k[0] === 'w' || k[0] === 'j') { this.R.free(m); this.cache.delete(k); }
-    this.active = false; this.room = null; this.world = null; this.result = null;
+    this.active = false; this.room = null; this.world = null; this.result = null; this.holdW = null;
   }
 
   mesh(key, make) {
@@ -429,6 +429,8 @@ export class Game {
     let b = inp.b;
     if (this.wantW !== 255 && inp.w === 255) inp.w = this.wantW;
     this.wantW = 255;
+    // holdW: a weapon to equip as soon as possible (test range); cleared once held or when the player picks another
+    if (this.holdW != null) { if (inp.w !== 255 || me.wi === this.holdW) this.holdW = null; else if (me.alive) inp.w = this.holdW; }
     if (set.autofire && this.cfg.maxAssist > 0 && this.onTarget && me.alive && this.tDist < 70) b |= B.FIRE;
     if (set.autoSprint && inp.f > 100) b |= B.SPRINT;
     const c = quantCmd({ b, f: inp.f, s: inp.s, yaw: this.yaw, pitch: this.pitch, w: inp.w });

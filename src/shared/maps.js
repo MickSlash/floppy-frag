@@ -232,7 +232,7 @@ function retroLab() {
         [BOX, 18, 0, 8, 3, 2, 3, 0, 4, 0], [BOX, 16, 0, 9, 2, 1, 2, 0, 5, 0],
         [BOX, 14, 0, -3, 1, 1.5, 6, 0, 4, 0],
         [TELE, 19, 0, 19, 2, 2.5, 2, 2, 14, 1],
-        [PAD, 18.5, 2, 8.5, 2, 0.2, 2, 2, pad(4, 10)],          // crate pad -> ring walkway
+        [PAD, 18.5, 2, 8.5, 2, 0.2, 2, 2, 2, pad(4, 10)],       // crate pad -> ring walkway
         [SPAWN, 9, 0, 9, 1, 1, 1, 1, 0, 0], [SPAWN, 19, 0, 13, 1, 1, 1, 2, 0, 0],
         [PICK, 9.5, 0, 16, 1, 1, 1, 0, 0, PK.HP], [PICK, 17, 0, -1, 1, 1, 1, 0, 0, PK.AMMO],
         [LIGHT, 14, 4, 14, 1, 1, 1, 0, 14, 12], [LIGHT, 10, 4, 0, 1, 1, 1, 0, 12, 10],
@@ -367,8 +367,9 @@ export function generateArena(seed) {
       half.push([TELE, x + 2.5, 0, z + 2.5, 2, 2.5, 2, (r() * 4) | 0, 14, 1]);
     } else {
       take(i, j, 'e');
-      if (r() < 0.5) half.push([PICK, x + 3, 0, z + 3, 1, 1, 1, 0, 0, [PK.HP, PK.AMMO, WPN(1), WPN(2)][(r() * 4) | 0]]);
-      if (r() < 0.3) half.push([BOX, x + 3, 0, z + 1, 1, 1.5, 5, 0, 4, 0]);
+      const pk = r() < 0.5 ? [PK.HP, PK.AMMO, WPN(1), WPN(2)][(r() * 4) | 0] : -1, wall = r() < 0.3;
+      if (pk >= 0) half.push([PICK, x + (wall ? 5 : 3), 0, z + 3, 1, 1, 1, 0, 0, pk]);   // beside the wall, never inside it
+      if (wall) half.push([BOX, x + 3, 0, z + 1, 1, 1.5, 5, 0, 4, 0]);
     }
   }
   // guarantee spawn points even on unlucky seeds
@@ -388,13 +389,14 @@ export function sanitizeMap(o) {
   const items = [];
   for (const it of Array.isArray(o.items) ? o.items.slice(0, MAX_ITEMS) : []) {
     if (!Array.isArray(it)) continue;
-    const n = it.map((v) => (Number.isFinite(+v) ? +v : 0));
+    const n = [];
+    for (let i = 0; i < 10; i++) n[i] = Number.isFinite(+it[i]) ? +it[i] : 0;   // short items must not leave NaN holes
     const t = n[0] | 0;
     if (t < 0 || t > T.DECO) continue;
     const pt = t === T.SPAWN || t === T.PICK || t === T.LIGHT;
     items.push([
       t, clamp(q(n[1]), -250, 250), clamp(q(n[2]), -60, 120), clamp(q(n[3]), -250, 250),
-      pt ? 1 : clamp(q(n[4]), 0.5, 120), pt ? 1 : clamp(t === T.PAD ? Math.round(n[5] * 5) / 5 || 0.2 : q(n[5]), 0.2, 120), pt ? 1 : clamp(q(n[6]), 0.5, 120),
+      pt ? 1 : clamp(q(n[4]), 0.5, 120), pt ? 1 : t === T.PAD ? 0.2 : clamp(q(n[5]), 0.2, 120), pt ? 1 : clamp(q(n[6]), 0.5, 120),
       (n[7] | 0) & 3, clamp(n[8] | 0, 0, 15), clamp(n[9] | 0, 0, 255),
     ]);
   }
