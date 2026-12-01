@@ -89,12 +89,12 @@ export class Sim {
     for (const q of this.players) { if (q.team === 1) a++; else if (q.team === 2) b++; }
     return a <= b ? 1 : 2;
   }
-  humans() { let n = 0; for (const p of this.players) if (!p.bot) n++; return n; }
+  humans() { let n = 0; for (const p of this.players) if (!p.bot || p.away) n++; return n; }
 
   /** Keep the lobby at botTarget players: add bots when short, drop the weakest bot when a human joins. */
   balanceBots() {
     if (this.mode === M.SURV) return;
-    const bots = this.players.filter((p) => p.bot && !p.mob);
+    const bots = this.players.filter((p) => p.bot && !p.mob && !p.away);
     let want = Math.max(0, Math.min(this.botTarget, MAX_PLAYERS) - this.humans());
     while (bots.length > want) {
       bots.sort((a, b) => a.score - b.score);
