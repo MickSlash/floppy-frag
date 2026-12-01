@@ -40,9 +40,11 @@ writeFileSync(join(dist, 'index.html'), html);
 const clientSize = statSync(join(dist, 'index.html')).size;
 
 const server = await build({
-  entryPoints: [join(root, 'src/server/server.js')], bundle: true, minify: true, format: 'esm', platform: 'node', target: 'node20',
+  entryPoints: [join(root, 'src/server/server.js')], bundle: true, minify: true, format: 'cjs', platform: 'node', target: 'node20',   // CommonJS: runs as a bare .js file (floppy, Docker) on Node 20+
   outfile: join(dist, 'server.js'), legalComments: 'none', metafile: true,
 });
+// the repository root is an ES-module package; mark dist/ as CommonJS so `node dist/server.js` works from here too
+writeFileSync(join(dist, 'package.json'), JSON.stringify({ type: 'commonjs' }));
 const serverSize = statSync(join(dist, 'server.js')).size;
 
 // ---- size report per component (bytes each source file contributes to the minified bundle)
@@ -78,7 +80,7 @@ for (const [n, b] of rows) console.log(`  ${n.padEnd(28)} ${String(b).padStart(8
 if (clientSize > BUDGET) { console.error(`\nBUILD FAILED: client is ${clientSize - BUDGET} bytes over the ${BUDGET}-byte floppy budget.`); process.exit(1); }
 
 if (!process.argv.includes('--no-img')) {
-  const readme = `FLOPPY FRAG\r\n===========\r\nA complete multiplayer 3D arena shooter on one floppy disk.\r\n\r\nPLAY:   open INDEX.HTM in a modern web browser.\r\nSERVER: node SERVER.JS   (Node.js 20+), then browse to http://localhost:8080\r\n        (the server looks for INDEX.HTM / index.html next to it)\r\n\r\nClient: ${clientSize} bytes. Server: ${serverSize} bytes.\r\n`;
+  const readme = `FLOPPY FRAG\r\n===========\r\nA complete multiplayer 3D arena shooter on one floppy disk.\r\n\r\nPLAY:   open INDEX.HTM in a modern web browser.\r\nSERVER: node SERVER.JS   (Node.js 20+), then browse to http://localhost:8080\r\n        (the server looks for INDEX.HTM / index.html next to it)\r\n        If Node refuses the upper-case name, copy the file to your disk as\r\n        server.cjs (with INDEX.HTM beside it) and run: node server.cjs\r\n\r\nClient: ${clientSize} bytes. Server: ${serverSize} bytes.\r\n`;
   const files = [['INDEX.HTM', readFileSync(join(dist, 'index.html'))], ['SERVER.JS', readFileSync(join(dist, 'server.js'))], ['README.TXT', Buffer.from(readme)]];
   const img = makeFloppy(files, 'FLOPPYFRAG');
   writeFileSync(join(dist, 'floppyfrag.img'), img);

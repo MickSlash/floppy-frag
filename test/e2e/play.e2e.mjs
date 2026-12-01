@@ -358,7 +358,7 @@ try {
     const about = await p.evaluate(() => document.querySelector('#ui').textContent);
     const size = await p.evaluate(() => window.FF.buildSize);
     const real = (await (await fetch(srv.url)).arrayBuffer()).byteLength;
-    c.ok(size === real && about.replace(/D/g, '').includes(String(size)), `About shows the real build size (${size} bytes, served ${real}, text has it: ${about.replace(/D/g, '').includes(String(size))})`);
+    c.ok(size === real && about.replace(/\D/g, '').includes(String(size)), `About shows the real build size (${size} bytes, served ${real}, text has it: ${about.replace(/\D/g, '').includes(String(size))})`);
     await shot(p, 'shot-about.png');
     c.eq(p.errors, [], 'no page errors');
     results.push(c.done());

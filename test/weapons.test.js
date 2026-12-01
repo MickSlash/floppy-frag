@@ -12,7 +12,7 @@ import { Sim } from '../src/shared/sim.js';
 
 const BUDGET = 420;   // "power budget" of sanMode() in weapons.js
 /** The budget formula as documented in weapons.js: damage per second, scaled for splash, cost and beams. */
-const power = (m) => m.dmg * m.n * m.rate * (m.k === K.PROJ || m.k === K.HIT ? 1 + m.rad / 3 : 1) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
+const power = (m) => m.dmg * m.n * m.rate * (1 + m.rad / 3) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
 const RANGES = {
   k: [0, 4], dmg: [0, 250], rate: [0.2, 25], spread: [0, 25], n: [1, 12], spd: [2, 250], grav: [0, 3], bnc: [0, 10], rad: [0, 10], knock: [-30, 30],
   self: [0, 30], life: [0.2, 20], cost: [1, 20], auto: [0, 1], flags: [0, 31], ps: [0, 7], psz: [0.1, 4], head: [1, 4], rec: [0, 10], fx: [0, 7],

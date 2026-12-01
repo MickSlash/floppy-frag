@@ -106,7 +106,7 @@ export class Sim {
     const used = new Set(this.players.map((p) => p.name));
     const free = BOT_NAMES.filter((n) => !used.has(n));
     const name = o.name || (free.length ? free[(this.rnd() * free.length) | 0] : 'Bot' + this.players.length);
-    return this.addPlayer(name, { bot: true, pers: o.pers != null ? o.pers : (this.rnd() * 6) | 0, skill: o.skill, team: o.team, mob: o.mob });
+    return this.addPlayer(name, { bot: true, pers: o.pers != null ? o.pers : (this.rnd() * 6) | 0, skill: o.skill, team: o.team, mob: o.mob, hue: o.hue });
   }
 
   spawn(p) {
@@ -129,7 +129,7 @@ export class Sim {
     p.spawnYaw = p.yaw;
     p.alive = true; p.hp = p.mob ? Math.min(150, 50 + this.wave * 10) : 100; p.armor = 0; p.crouch = 0; p.tcd = 0;
     p.prot = p.mob || this.cfg.training ? 0 : p.assist >= 2 ? 3 : 2;
-    p.hurtT = 0; p.hazT = 0;
+    p.hurtT = 0; p.hazT = 0; p.lastByT = 0;     // a new life: old attackers get no credit for later falls
     this.loadout(p);
     for (let i = 0; i < HIST; i++) { p.hist[i * 3] = p.x; p.hist[i * 3 + 1] = p.y; p.hist[i * 3 + 2] = p.z; }
     this.ev.push([E.SPAWN, p.id, best.rot]);
@@ -608,9 +608,17 @@ export class Sim {
     if (this.lives <= 0 && !humans.some((p) => p.alive)) return this.finish(this.wave, 2);
     if (this.mobsLeft <= 0 && !mobs.length) {
       // between waves
+      if (this.waveOn) {                         // the last enemy of the wave is gone: reward, then a 5 s breather
+        this.waveOn = false;
+        this.waveT = 5;
+        this.lives = Math.min(9, this.lives + 1);
+        for (const p of humans) if (p.alive) p.hp = Math.min(200, Math.max(p.hp, 100));
+        this.ev.push([E.SAY, SAY.WAVE_CLEAR, this.wave, this.lives]);
+      }
       this.waveT -= DT;
       if (this.waveT <= 0) {
         this.wave++;
+        this.waveOn = true;
         this.mobsLeft = Math.min(40, 2 + this.wave * 2 + humans.length);
         this.spawnT = 0;
         this.ev.push([E.SAY, SAY.WAVE, this.wave, this.mobsLeft]);
@@ -621,15 +629,8 @@ export class Sim {
     if (this.mobsLeft > 0 && this.spawnT <= 0 && mobs.length < Math.min(10, 3 + humans.length * 2 + (this.wave >> 1))) {
       this.spawnT = 0.9;
       this.mobsLeft--;
-      const m = this.addBot({ mob: 1, team: 2, pers: this.rnd() < 0.7 ? 0 : 3, skill: clamp(this.skill - 1.5 + this.wave * 0.25, 0, 4), name: 'Glitch ' + ((this.rnd() * 900 + 100) | 0) });
-      m.hue = 0;
+      const m = this.addBot({ mob: 1, team: 2, hue: 0, pers: this.rnd() < 0.7 ? 0 : 3, skill: clamp(this.skill - 1.5 + this.wave * 0.25, 0, 4), name: 'Glitch ' + ((this.rnd() * 900 + 100) | 0) });
       this.spawn(m);
-    }
-    if (this.mobsLeft <= 0 && mobs.length === 0) {
-      this.waveT = 5;
-      this.lives = Math.min(9, this.lives + 1);
-      for (const p of humans) if (p.alive) p.hp = Math.min(200, Math.max(p.hp, 100));
-      this.ev.push([E.SAY, SAY.WAVE_CLEAR, this.wave, this.lives]);
     }
   }
 }

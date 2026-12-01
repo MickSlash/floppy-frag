@@ -66,7 +66,7 @@ const STR = {
   red: ['Red', 'Rossi'], blue: ['Blue', 'Blu'], win: ['You win!', 'Hai vinto!'], lose: ['Good game!', 'Bella partita!'], winner: ['Winner', 'Vince'], draw: ['Draw', 'Pareggio'],
   surv_end: ['You held out until wave', 'Hai resistito fino all\'ondata'], paused: ['Paused', 'In pausa'], resume: ['Resume', 'Riprendi'], quit: ['Quit to menu', 'Torna al menu'],
   pk0: ['+Health', '+Salute'], pk1: ['MEGA health!', 'MEGA salute!'], pk2: ['+Armour', '+Armatura'], pk3: ['+Ammo', '+Munizioni'],
-  say1: ['Wave %a!', 'Ondata %a!'], say2: ['Wave cleared! +1 life', 'Ondata superata! +1 vita'], say4: ['The hill moved!', 'La collina si è spostata!'], say5: ['%n: level %b', '%n: livello %b'],
+  say1: ['Wave %a!', 'Ondata %a!'], say2: ['Wave cleared! +1 life', 'Ondata superata! +1 vita'], say3: ['New rules!', 'Nuove regole!'], say4: ['The hill moved!', 'La collina si è spostata!'], say5: ['%n: level %b', '%n: livello %b'],
   say6: ['GO!', 'VIA!'], say7: ['One minute left', 'Manca un minuto'], sayjoin: ['%a joined', '%a è entrato'], getready: ['Get ready', 'Preparati'],
   m_head: ['Headshot!', 'In testa!'], m_double: ['Double!', 'Doppietta!'], m_multi: ['Multi!', 'Multi!'], m_s3: ['On a roll', 'Scatenato'], m_s5: ['Unstoppable', 'Inarrestabile'], m_s8: ['Floppy Legend', 'Leggenda Floppy'],
   m_first: ['First!', 'Primo colpo!'], m_revenge: ['Payback', 'Vendetta'], m_air: ['Air mail', 'Posta aerea'], m_long: ['Long shot', 'Tiro lungo'], m_duck: ['Quack attack', 'Attacco quack'],

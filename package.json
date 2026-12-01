@@ -8,8 +8,10 @@
     "build": "node tools/build.mjs",
     "start": "node dist/server.js",
     "dev": "node src/server/server.js --dev",
-    "test": "node --test test/",
-    "e2e": "node test/e2e/run.mjs"
+    "test": "node --test \"test/*.test.js\"",
+    "e2e": "node test/e2e/run.mjs",
+    "bench": "node test/bench.mjs",
+    "shots": "node test/e2e/shots.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

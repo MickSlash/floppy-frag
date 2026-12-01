@@ -307,7 +307,7 @@ export async function startServer(o = {}) {
   // ------------------------------------------------------------------ HTTP
 
   const self = process.argv[1] ? path.dirname(path.resolve(process.argv[1])) : '.';
-  const clientPath = o.clientPath || [path.join(self, 'index.html'), path.resolve('dist/index.html')].find((p) => existsSync(p)) || path.join(self, 'index.html');
+  const clientPath = o.clientPath || [path.join(self, 'index.html'), path.join(self, 'INDEX.HTM'), path.join(self, 'index.htm'), path.resolve('dist/index.html')].find((p) => existsSync(p)) || path.join(self, 'index.html');
   let page = null;
   function loadPage() {
     if (page && !o.dev) return page;
@@ -408,7 +408,7 @@ function isMain() {
     const a = realpathSync(process.argv[1]);
     let u = null;
     try { u = realpathSync(fileURLToPath(import.meta.url)); } catch { /* bundled without import.meta */ }
-    return u ? a === u : /^server(\.min)?\.[cm]?js$/.test(path.basename(a));
+    return u ? a === u : /^server(\.min)?\.[cm]?js$/i.test(path.basename(a));   // also SERVER.JS, as stored on a FAT floppy
   } catch { return false; }
 }
 if (isMain()) {

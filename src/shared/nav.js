@@ -17,7 +17,7 @@ export function buildNav(w) {
     hz += ((s.z0 % 1 ? 1 : -1) + (s.z1 % 1 ? 1 : -1)) * (s.x1 - s.x0);
   }
   const ox = Math.floor(w.x0) - (hx > 0 ? 1.5 : 1), oz = Math.floor(w.z0) - (hz > 0 ? 1.5 : 1);
-  const nx = Math.ceil(w.x1 - ox) + 1, nz = Math.ceil(w.z1 - oz) + 1;
+  const nx = Math.max(0, Math.ceil(w.x1 - ox) + 1), nz = Math.max(0, Math.ceil(w.z1 - oz) + 1);   // 0 x 0 for a map without solids
   const nav = { ox, oz, nx, nz, x: [], y: [], z: [], haz: [], adj: [], cells: new Array(nx * nz) };
   const doors = w.doors.map((d) => d.open);
   w.doors.forEach((d) => (d.open = 1));              // bots treat doors as passages (they open on approach)

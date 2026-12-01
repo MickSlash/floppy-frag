@@ -1,0 +1,88 @@
+# Performance report
+
+This report separates what was **measured** from what was **not**. Nothing here is an estimate
+presented as a result.
+
+## Summary against the targets
+
+| Target | Status |
+|---|---|
+| 60–144 fps on modern PCs | **Partly measured.** On the development PC (Ryzen 7 5700G, integrated Radeon graphics) the game ran at about 85 fps in an 800×600 embedded browser view with 8 players, spending about 0.8 ms of CPU per frame (simulation + rendering submission). A full-screen, real-window run was not performed; run `node test/e2e/perf.mjs` for that. |
+| 60 fps on mid-range phones, 30 fps on weak devices | **Not measured.** No physical phone or tablet was tested. `node test/e2e/perf.mjs --slow` gives a CPU-throttled emulation only. |
+| Fast start | The client is one 229 KB file with no further requests; a first-time player is in a match about three clicks after the first screen (automated test: under 5 s including the browser's own latency under software rendering). |
+| Low memory | Server: 103 MB RSS / 22 MB heap after the benchmark below. Client memory was not profiled. |
+| Low network traffic | **Measured:** about 3.3 KB/s down and 0.9 KB/s up per player in an 8-player match (table below). |
+| Light server | **Measured:** an 8-player match costs about 0.1 ms per 60 Hz tick, under 1% of one CPU core. |
+
+## Server benchmark (measured)
+
+`node test/bench.mjs` — 30 simulated seconds per row, scripted clients sending input every tick,
+snapshots at 20 Hz. "Share of budget" is the average tick time divided by the 16.7 ms available.
+
+CPU: AMD Ryzen 7 5700G with Radeon Graphics · Node v24.21.0 · win32 x64
+
+| Scenario | avg tick | p99 tick | worst tick | share of 16.7 ms budget | down / client | up / client |
+|---|---:|---:|---:|---:|---:|---:|
+| Floppy Arena: 2 humans + 6 bots | 0.093 ms | 0.563 ms | 17.41 ms | 0.56% | 3.35 KB/s | 0.94 KB/s |
+| Neon Factory: 2 humans + 6 bots | 0.098 ms | 0.979 ms | 25.58 ms | 0.59% | 3.36 KB/s | 0.94 KB/s |
+| Sky Islands: 2 humans + 6 bots | 0.077 ms | 0.521 ms | 24.47 ms | 0.46% | 3.20 KB/s | 0.94 KB/s |
+| Tiny Town: 2 humans + 6 bots | 0.063 ms | 0.419 ms | 24.71 ms | 0.38% | 3.31 KB/s | 0.94 KB/s |
+| Retro Lab: 2 humans + 6 bots | 0.071 ms | 0.351 ms | 19.62 ms | 0.43% | 3.30 KB/s | 0.94 KB/s |
+| Gravity Pit: 2 humans + 6 bots | 0.091 ms | 0.769 ms | 11.84 ms | 0.54% | 3.30 KB/s | 0.94 KB/s |
+| Floppy Arena: 8 humans, no bots | 0.048 ms | 0.398 ms | 2.80 ms | 0.29% | 3.50 KB/s | 0.94 KB/s |
+| Neon Factory: 16 players (4 humans + 12 bots) | 0.221 ms | 2.790 ms | 19.06 ms | 1.33% | 5.04 KB/s | 0.94 KB/s |
+| Neon Factory: 16 humans | 0.124 ms | 1.377 ms | 7.07 ms | 0.74% | 5.46 KB/s | 0.94 KB/s |
+
+| Map | collision solids | nav nodes | nav build |
+|---|---:|---:|---:|
+| Floppy Arena | 30 | 2084 | 6.9 ms |
+| Neon Factory | 40 | 2360 | 6.1 ms |
+| Sky Islands | 40 | 920 | 13.4 ms |
+| Tiny Town | 53 | 2482 | 9.0 ms |
+| Retro Lab | 67 | 2152 | 17.5 ms |
+| Gravity Pit | 31 | 1196 | 5.3 ms |
+
+Process memory after the runs: RSS 103 MB, heap used 22 MB.
+
+Notes:
+- The "worst tick" values of 12–26 ms are the one-off construction of the bot navigation graph on the
+  first tick of a match (see the second table); steady-state p99 is under 1 ms for 8 players.
+- At 0.1 ms per tick a single core has room for well over a hundred 8-player matches; the practical
+  limit will be memory and bandwidth. This was not load-tested with that many real connections.
+- Bandwidth excludes WebSocket/TCP/TLS framing (a few bytes per message at 20 + 60 messages/s).
+
+## Client measurements available
+
+| What | Result | How |
+|---|---|---|
+| CPU time per frame, Floppy Arena, 8 players | about 0.8 ms | 900 frames stepped back to back in the development PC's browser (real GPU), 800×600 |
+| Displayed frame rate, same scene | about 85 fps | HUD frame counter in an embedded browser view |
+| Draw calls / triangles, typical | 77–90 draw calls, about 6 700 triangles | renderer counters (also shown by the in-game diagnostics panel) |
+| Works on WebGL 1 | yes | automated test with WebGL 2 disabled |
+| Runs under pure software rendering | yes | all end-to-end tests use SwiftShader |
+
+The in-game diagnostics panel (Settings → Graphics → "Show performance numbers", or F3) shows FPS,
+frame time, ping, draw calls, triangles, entities, network traffic, build size and server tick time,
+so the same numbers can be read on any device during a playtest.
+
+## How to measure on real hardware
+
+```
+node test/e2e/perf.mjs          # opens a real Edge window for ~1 minute; leave the PC alone meanwhile
+node test/e2e/perf.mjs --slow   # also with 4x CPU throttling (emulation, not a phone)
+```
+
+For phones and tablets: start the server, open the game on the device, enable the diagnostics panel
+and note FPS and frame time on each map with 8 players, with the Low / Medium / High presets, with
+and without "Keep it smooth automatically" and "Battery saver". Record the results in
+[PLAYTEST_CHECKLIST.md](PLAYTEST_CHECKLIST.md).
+
+## What keeps it fast
+
+- A level is two draw calls (static mesh with baked lighting + translucent pieces); no textures.
+- Particles and beams are two batched draw calls from one pool with a fixed cap.
+- No per-frame allocations in the collision, ray-cast and snapshot hot paths.
+- Dynamic resolution drops the render scale when frames run long and restores it when there is
+  headroom; presets cap device pixel ratio and particle density; the battery saver halves the frame rate.
+- Snapshots are delta-compressed per client; positions are 16-bit, angles 16/8-bit; hit events go
+  only to the two players involved.

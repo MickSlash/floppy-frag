@@ -205,6 +205,10 @@ export function botThink(sim, p) {
     if (d < 0.5 && Math.abs(dy) < 1.3) b.pi++;
     else {
       mx = dx / (d || 1); mz = dz / (d || 1);
+      if (et === EDGE.TELE && d > 3) {                           // not teleported yet (cooldown): wait in the teleporter, do not walk toward the far end
+        const ex = nav.x[prev] - p.x, ez = nav.z[prev] - p.z, el = Math.hypot(ex, ez);
+        mx = el > 0.2 ? ex / el : 0; mz = el > 0.2 ? ez / el : 0;
+      }
       if (et === EDGE.JUMP && p.ground) {
         const pd = Math.hypot(nav.x[prev] - p.x, nav.z[prev] - p.z);
         if (dy > 0.5) wantJump = d < 1.6;                       // hop up a ledge
