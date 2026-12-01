@@ -1,0 +1,210 @@
+// Every model in the game is generated here from a handful of primitives: the level mesh,
+// the "Floppies" (disk-headed robots), weapons assembled from reusable parts, projectiles and pickups.
+import { T, DX, DZ, PK } from '../shared/defs.js';
+import { THEMES } from '../shared/maps.js';
+import { MB, hsl, rgb, m4, trs } from './gl.js';
+
+const GREY = [0.32, 0.34, 0.4], DARK = [0.13, 0.14, 0.18], WHITE = [0.95, 0.95, 0.92], METAL = [0.72, 0.75, 0.8];
+const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+
+/**
+ * Static level geometry. Returns {solid, glow} vertex arrays: `glow` holds translucent emissive pieces
+ * (hazards, portals). Doors and pickups are separate dynamic objects.
+ */
+export function buildLevel(map, world) {
+  const th = THEMES[map.theme], pal = th.pal, a = new MB(), g = new MB();
+  map.items.forEach((it, idx) => {
+    const [t, x, y, z, sx, sy, sz, rot, col, arg] = it;
+    const k = 0.94 + ((idx * 2654435761) >>> 24) / 255 * 0.12;        // per-piece brightness jitter
+    const c = mul(rgb(pal[col]), k), cx = x + sx / 2, cz = z + sz / 2;
+    switch (t) {
+      case T.BOX:
+        if (arg === 1) a.cyl(cx, y + sy / 2, cz, Math.min(sx, sz) / 2, Math.min(sx, sz) / 2, sy, 12, c);
+        else a.box(x, y, z, sx, sy, sz, c, 0, true);
+        break;
+      case T.RAMP: a.ramp(x, y, z, sx, sy, sz, rot, c, true); break;
+      case T.PAD: {
+        a.box(x, y, z, sx, sy, sz, DARK, 0);
+        a.box(x + 0.15, y + sy, z + 0.15, sx - 0.3, 0.04, sz - 0.3, c, 1);
+        const d = arg >> 4 ? rot : -1;                                   // chevrons show the launch direction
+        for (let i = 0; i < 2; i++) {
+          const o = 0.3 + i * 0.45;
+          if (d < 0) a.box(cx - o / 1.2, y + sy + 0.04, cz - o / 1.2, o / 0.6, 0.03, o / 0.6, i ? c : WHITE, 1);
+          else a.box(cx + DX[d] * (o - 0.5) - (DX[d] ? 0.1 : 0.5), y + sy + 0.04, cz + DZ[d] * (o - 0.5) - (DZ[d] ? 0.1 : 0.5), DX[d] ? 0.2 : 1, 0.03, DZ[d] ? 0.2 : 1, WHITE, 1);
+        }
+        break;
+      }
+      case T.TELE: {
+        const w = rot & 1 ? sx : sz, along = rot & 1;                     // frame faces the exit direction
+        const px = (o) => (along ? [x + o, z + sz / 2 - 0.1] : [x + sx / 2 - 0.1, z + o]);
+        for (const o of [0, w - 0.2]) { const [bx, bz] = px(o); a.box(bx, y, bz, 0.2, sy, 0.2, DARK); }
+        const [tx, tz] = px(0);
+        a.box(tx, y + sy - 0.2, tz, along ? w : 0.2, 0.2, along ? 0.2 : w, c, 1);
+        g.box(along ? x + 0.2 : cx - 0.05, y + 0.05, along ? cz - 0.05 : z + 0.2, along ? w - 0.4 : 0.1, sy - 0.25, along ? 0.1 : w - 0.4, c, 1);
+        break;
+      }
+      case T.HAZ: g.box(x, y, z, sx, sy, sz, c, 1); a.box(x, y, z, sx, 0.05, sz, mul(c, 0.5), 1); break;
+      case T.LIGHT: a.ball(cx, y + sy / 2, cz, 0.22, 0.22, 0.22, c, 1, 6); a.box(cx - 0.03, y + sy / 2, cz - 0.03, 0.06, 0.5, 0.06, DARK); break;
+      case T.DECO: {
+        const cy = y + sy / 2;
+        if (arg === 1) a.cyl(cx, cy, cz, Math.min(sx, sz) / 2, Math.min(sx, sz) / 2, sy, 10, c, 0.6);
+        else if (arg === 2) { // pyramid roof
+          const p = [cx, y + sy, cz];
+          a.tri([x, y, z + sz], [x + sx, y, z + sz], p, c).tri([x + sx, y, z], [x, y, z], p, mul(c, 0.85))
+            .tri([x + sx, y, z + sz], [x + sx, y, z], p, mul(c, 0.92)).tri([x, y, z], [x, y, z + sz], p, mul(c, 0.8));
+        } else if (arg === 3) a.ball(cx, cy, cz, sx / 2, sy / 2, sz / 2, c, 0.15);
+        else if (arg === 5) { a.cyl(cx, y + sy * 0.2, cz, 0.15, 0.12, sy * 0.4, 6, pal[7]); a.cyl(cx, y + sy * 0.65, cz, Math.min(sx, sz) * 0.7, 0, sy * 0.7, 7, pal[0]); }
+        else a.box(x, y, z, sx, sy, sz, c, 0.7);
+        break;
+      }
+    }
+  });
+  a.bake(world.lights, pal);
+  return { solid: a.data(), glow: g.data() };
+}
+
+/** A unit door slab (scaled per door at draw time). */
+export function doorMesh(col) {
+  const m = new MB();
+  m.box(0, 0, 0, 1, 1, 1, col, 0);
+  m.box(0.1, 0.45, -0.02, 0.8, 0.1, 1.04, WHITE, 0.6);
+  return m.data();
+}
+
+/**
+ * Floppy robot parts, in local space with +X forward and the origin at each part's pivot.
+ * Returns {body, head, arm, leg, hat} vertex arrays. Mobs ("Glitches") are darker with angry eyes.
+ */
+export function floppyParts(hue, mob, team) {
+  const main = mob ? [0.2, 0.08, 0.25] : hsl(hue, 0.7, 0.52), dark = mul(main, 0.55);
+  const trim = team === 1 ? [0.95, 0.25, 0.25] : team === 2 ? [0.25, 0.5, 1] : mul(main, 1.35);
+  const P = {};
+  let m = new MB();                                           // torso: pivot at the hips
+  m.cbox(0, 0.3, 0, 0.3, 0.5, 0.46, main);
+  m.cbox(0, 0.06, 0, 0.32, 0.1, 0.48, trim);                  // belt shows the team colour
+  m.cbox(0.16, 0.36, 0, 0.02, 0.2, 0.26, WHITE, 0.3);          // chest label
+  m.cbox(0.17, 0.4, 0, 0.02, 0.03, 0.2, dark); m.cbox(0.17, 0.33, 0, 0.02, 0.03, 0.2, dark);
+  m.cbox(-0.19, 0.34, 0, 0.1, 0.32, 0.3, dark);               // backpack
+  P.body = m.data();
+  m = new MB();                                               // head: a 3.5" floppy disk, pivot at the neck
+  m.cbox(0, 0.36, 0, 0.16, 0.66, 0.66, main);
+  m.cbox(0.085, 0.52, 0.02, 0.02, 0.26, 0.36, METAL);         // metal shutter
+  m.cbox(0.095, 0.52, 0.09, 0.02, 0.2, 0.1, DARK);            // shutter window
+  m.cbox(0.085, 0.17, 0, 0.02, 0.24, 0.5, WHITE, 0.25);       // label = face
+  const eye = mob ? [1, 0.1, 0.2] : DARK;
+  for (const s of [-1, 1]) {
+    m.cbox(0.1, 0.2, s * 0.13, 0.02, mob ? 0.06 : 0.11, 0.09, eye, mob ? 1 : 0);
+    if (!mob) m.cbox(0.112, 0.225, s * 0.13 + 0.02, 0.01, 0.035, 0.03, WHITE, 1);
+  }
+  m.cbox(0.1, 0.09, 0, 0.02, 0.025, mob ? 0.3 : 0.14, mob ? eye : [0.85, 0.3, 0.3], mob ? 1 : 0);   // mouth
+  m.cbox(0, 0.66, -0.27, 0.17, 0.08, 0.1, dark);              // write-protect notch
+  P.head = m.data();
+  m = new MB();                                               // arm: pivot at the shoulder, hangs down
+  m.cbox(0, -0.16, 0, 0.12, 0.34, 0.12, dark);
+  m.cbox(0.02, -0.36, 0, 0.15, 0.13, 0.15, WHITE);
+  P.arm = m.data();
+  m = new MB();                                               // leg: pivot at the hip
+  m.cbox(0, -0.2, 0, 0.14, 0.4, 0.15, dark);
+  m.cbox(0.05, -0.4, 0, 0.28, 0.1, 0.18, GREY);
+  P.leg = m.data();
+  m = new MB();                                               // hat variants by hue so players are recognisable
+  const kind = mob ? 3 : ((hue / 7) | 0) % 4;
+  if (kind === 0) { m.cbox(0, 0.76, 0.2, 0.03, 0.2, 0.03, GREY); m.ball(0, 0.9, 0.2, 0.06, 0.06, 0.06, trim, 1, 5); }
+  else if (kind === 1) { m.cbox(0.02, 0.72, 0, 0.3, 0.06, 0.5, trim); m.cbox(0.2, 0.7, 0, 0.16, 0.03, 0.4, trim); }
+  else if (kind === 2) { m.cbox(0, 0.74, 0, 0.04, 0.1, 0.04, GREY); m.cbox(0, 0.8, 0, 0.5, 0.02, 0.07, WHITE); m.cbox(0, 0.8, 0, 0.07, 0.02, 0.5, WHITE); }
+  else for (const s of [-1, 1]) m.cyl(0, 0.78, s * 0.2, 0.07, 0, 0.2, 4, [1, 0.1, 0.3], 0.6);
+  P.hat = m.data();
+  return P;
+}
+
+/** Colours used by a weapon (also by its projectiles, tracers and particles). */
+export function weaponColors(def) {
+  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl(def.hue, 0.95, 0.65) };
+}
+
+/** Length from grip to muzzle for each body shape (before size scaling). */
+const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46];
+export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
+
+/**
+ * Weapon model built from a body shape plus optional parts (bitmask), pointing along +X with the
+ * grip at the origin. Built-in and editor-made weapons use exactly the same generator.
+ */
+export function weaponMesh(def) {
+  const { main, acc, glow } = weaponColors(def), m = new MB(), s = m4();
+  trs(s, 0, 0, 0, 0, 0, 0, def.size);
+  m.at(s);
+  const L = MUZZLE[def.body], p = def.parts;
+  m.cbox(-0.02, -0.09, 0, 0.07, 0.16, 0.05, DARK);                       // grip
+  switch (def.body) {
+    case 0: m.cbox(0.1, 0.03, 0, 0.3, 0.1, 0.06, main); m.cbox(0.27, 0.03, 0, 0.06, 0.06, 0.04, GREY); break;
+    case 1: m.cbox(0.12, 0.03, 0, 0.42, 0.11, 0.07, main); m.cyl(0.47, 0.04, 0, 0.022, 0.022, 0.3, 6, GREY, 0, 'x'); m.cbox(0.3, -0.03, 0, 0.16, 0.05, 0.06, DARK); break;
+    case 2: m.cbox(0.1, 0.03, 0, 0.34, 0.13, 0.07, main); m.cyl(0.33, 0.04, 0, 0.03, 0.03, 0.18, 6, GREY, 0, 'x'); m.cbox(0.22, -0.07, 0, 0.05, 0.1, 0.05, DARK); break;
+    case 3: for (const z of [-0.03, 0.03]) m.cyl(0.3, 0.05, z, 0.034, 0.034, 0.52, 7, GREY, 0, 'x'); m.cbox(0.06, 0.03, 0, 0.26, 0.12, 0.09, main); m.cbox(0.3, -0.02, 0, 0.16, 0.06, 0.11, acc); break;
+    case 4: m.cbox(0.1, 0.03, 0, 0.36, 0.09, 0.06, main); m.cyl(0.55, 0.04, 0, 0.018, 0.018, 0.62, 6, GREY, 0, 'x'); m.cbox(0.4, 0.04, 0, 0.1, 0.05, 0.05, acc); break;
+    case 5: m.cyl(0.14, 0.07, 0, 0.085, 0.085, 0.66, 8, main, 0, 'x'); m.cyl(0.47, 0.07, 0, 0.1, 0.1, 0.06, 8, DARK, 0, 'x'); m.cyl(-0.2, 0.07, 0, 0.1, 0.07, 0.06, 8, GREY, 0, 'x'); break;
+    case 6: m.ball(0.1, 0.06, 0, 0.16, 0.12, 0.1, main, 0, 7); m.cyl(0.32, 0.06, 0, 0.07, 0.035, 0.22, 7, acc, 0, 'x'); m.ball(0.02, 0.15, 0, 0.06, 0.06, 0.06, glow, 1, 5); break;
+    default: m.cbox(0.06, 0.04, 0, 0.26, 0.12, 0.09, main); m.cyl(0.32, 0.05, 0, 0.04, 0.17, 0.28, 8, acc, 0.2, 'x'); m.ball(0.3, 0.05, 0, 0.05, 0.05, 0.05, glow, 1, 5);
+  }
+  if (p & 1) { m.cyl(0.1, 0.13, 0, 0.03, 0.03, 0.2, 6, DARK, 0, 'x'); m.cyl(0.21, 0.13, 0, 0.034, 0.034, 0.02, 6, glow, 1, 'x'); }   // scope
+  if (p & 2) { m.cbox(-0.2, 0.02, 0, 0.24, 0.07, 0.05, DARK); m.cbox(-0.31, -0.01, 0, 0.04, 0.14, 0.06, main); }                       // stock
+  if (p & 4) m.cbox(0.12, -0.1, 0, 0.07, 0.18, 0.04, acc);                                                                              // magazine
+  if (p & 8) m.cyl(0.14, -0.08, 0, 0.09, 0.09, 0.06, 8, acc, 0, 'z');                                                                   // drum
+  if (p & 16) for (const [y, z, sy, sz] of [[0.18, 0, 0.12, 0.015], [0.07, 0.11, 0.015, 0.12], [0.07, -0.11, 0.015, 0.12]]) m.cbox(-0.14, y, z, 0.14, sy, sz, acc);   // fins
+  if (p & 32) { m.cyl(0.02, 0.15, 0.05, 0.045, 0.045, 0.2, 6, glow, 0.8, 'x'); m.cyl(0.02, 0.15, -0.05, 0.045, 0.045, 0.2, 6, acc, 0, 'x'); }   // tanks
+  if (p & 64) m.cyl(L - 0.03, MUZZLE[def.body] > 0.45 ? 0.05 : 0.04, 0, 0.06, 0.06, 0.03, 8, acc, 0.5, 'x');                             // muzzle ring
+  if (p & 128) { m.cbox(-0.06, 0.2, 0.03, 0.012, 0.26, 0.012, GREY); m.ball(-0.06, 0.34, 0.03, 0.025, 0.025, 0.025, glow, 1, 5); }     // antenna
+  if (p & 256) for (let i = 0; i < 3; i++) m.cyl(0.24 + i * 0.07, 0.045, 0, 0.055, 0.055, 0.025, 8, glow, 1, 'x');                       // coils
+  if (p & 512) m.cbox(0.2, 0.03, 0, 0.14, 0.03, 0.085, acc);                                                                             // side stripe
+  if (p & 1024) m.cyl(L + 0.06, 0.0, 0, 0.02, 0, 0.16, 4, METAL, 0, 'x');                                                                // spike
+  if (p & 2048) { m.ball(0.05, 0.2, 0, 0.07, 0.065, 0.065, [1, 0.85, 0.1], 0.1, 6); m.cyl(0.13, 0.19, 0, 0.03, 0, 0.07, 4, [1, 0.5, 0.1], 0, 'x'); m.cbox(0.08, 0.22, 0.05, 0.02, 0.02, 0.02, DARK); m.cbox(0.08, 0.22, -0.05, 0.02, 0.02, 0.02, DARK); }   // rubber duck mascot
+  return m.data();
+}
+
+/** Projectile looks (unit size, +X forward); colour comes from the weapon. */
+export function projMesh(ps, def) {
+  const { main, glow } = weaponColors(def), m = new MB();
+  switch (ps) {
+    case 1: m.cyl(0, 0, 0, 0.35, 0.35, 1.3, 7, WHITE, 0, 'x'); m.cyl(0.95, 0, 0, 0.35, 0, 0.6, 7, main, 0, 'x'); for (const [y, z] of [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) m.cbox(-0.55, y, z, 0.4, y ? 0.5 : 0.06, z ? 0.5 : 0.06, main); m.cyl(-0.75, 0, 0, 0.25, 0.25, 0.1, 6, [1, 0.7, 0.2], 1, 'x'); break;
+    case 2: m.ball(0, 0, 0, 0.5, 0.5, 0.5, DARK, 0, 7); m.cyl(0, 0, 0, 0.53, 0.53, 0.14, 8, main, 0.7); m.cbox(0, 0.5, 0, 0.14, 0.2, 0.14, METAL); break;
+    case 3: { const Y = [1, 0.85, 0.1]; m.ball(0, 0, 0, 0.55, 0.42, 0.42, Y, 0.1, 7); m.ball(0.38, 0.42, 0, 0.3, 0.28, 0.28, Y, 0.1, 6); m.cyl(0.72, 0.38, 0, 0.13, 0.06, 0.24, 4, [1, 0.45, 0.1], 0, 'x'); m.cyl(-0.5, 0.15, 0, 0.2, 0, 0.3, 4, Y, 0, 'x'); for (const z of [-0.2, 0.2]) m.cbox(0.5, 0.5, z, 0.08, 0.08, 0.08, DARK); break; }
+    case 4: m.ball(0, 0, 0, 0.5, 0.5, 0.5, glow, 1, 6); break;
+    case 5: m.cyl(0, 0, 0, 0.55, 0.55, 0.16, 8, DARK); m.cyl(0, 0.1, 0, 0.2, 0.2, 0.06, 6, glow, 1); break;
+    case 6: m.ball(0, 0, 0, 0.42, 0.42, 0.42, [0.5, 0.2, 0.9], 1, 6); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1, 'z'); break;
+    case 7: m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'x'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, main, 1, 'y'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'z'); break;
+    default: m.ball(0, 0, 0, 0.5, 0.5, 0.5, main, 0.7, 6);
+  }
+  return m.data();
+}
+
+/** Non-weapon pickups: recognisable by shape as well as colour. */
+export function pickupMesh(kind) {
+  const m = new MB();
+  if (kind === PK.HP || kind === PK.MEGA) {
+    const big = kind === PK.MEGA, c = big ? [1, 0.8, 0.15] : WHITE, x = big ? [1, 0.3, 0.6] : [0.9, 0.15, 0.2];
+    m.cbox(0, 0, 0, 0.5, 0.5, 0.5, c, big ? 0.4 : 0.1);
+    m.cbox(0, 0, 0, 0.54, 0.34, 0.12, x, 0.8); m.cbox(0, 0, 0, 0.54, 0.12, 0.34, x, 0.8);
+    m.cbox(0, 0, 0, 0.12, 0.34, 0.54, x, 0.8); m.cbox(0, 0, 0, 0.34, 0.12, 0.54, x, 0.8);
+    m.cbox(0, 0, 0, 0.12, 0.54, 0.34, x, 0.8); m.cbox(0, 0, 0, 0.34, 0.54, 0.12, x, 0.8);
+    if (big) m.cyl(0, 0, 0, 0.5, 0.5, 0.05, 10, [1, 0.9, 0.3], 1);
+  } else if (kind === PK.ARMOR) {
+    const c = [0.25, 0.55, 1];
+    m.cbox(0, 0.08, 0, 0.14, 0.4, 0.5, c, 0.3); m.cyl(0, -0.2, 0, 0.26, 0, 0.3, 4, c, 0.3, 'y'); m.at(null);
+    m.cbox(0.075, 0.08, 0, 0.02, 0.26, 0.1, WHITE, 0.8); m.cbox(0.075, 0.1, 0, 0.02, 0.1, 0.3, WHITE, 0.8);
+  } else {
+    m.cbox(0, 0, 0, 0.5, 0.36, 0.36, [0.3, 0.6, 0.25], 0.1); m.cbox(0, 0.19, 0, 0.52, 0.04, 0.38, DARK);
+    for (const z of [-0.1, 0, 0.1]) { m.cyl(0.1, 0.27, z, 0.035, 0.035, 0.12, 5, [1, 0.8, 0.2], 0.5); m.cyl(0.1, 0.35, z, 0.035, 0, 0.05, 5, [0.8, 0.4, 0.1], 0.3); }
+  }
+  return m.data();
+}
+
+/** Glowing ring under pickups and the King-of-the-Hill zone marker (unit radius). */
+export function ringMesh(col, n = 16) {
+  const m = new MB();
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832, r0 = 0.82, r1 = 1;
+    m.quad([Math.cos(a) * r0, 0, Math.sin(a) * r0], [Math.cos(a) * r1, 0, Math.sin(a) * r1], [Math.cos(b) * r1, 0, Math.sin(b) * r1], [Math.cos(b) * r0, 0, Math.sin(b) * r0], rgb(col), 1);
+  }
+  return m.data();
+}
+export function unitBox(col, e) { return new MB().box(0, 0, 0, 1, 1, 1, col, e).data(); }

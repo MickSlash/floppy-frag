@@ -46,7 +46,8 @@ export function writeEvent(w, e) {
     case E.PBOUNCE: w.u16(e[1]); P3(w, e, 2); P3(w, e, 5); break;
     case E.PICK: w.u8(e[1]).u16(e[2]).u8(e[3]); break;
     case E.PRESP: w.u16(e[1]); break;
-    case E.SPAWN: case E.PAD: case E.LEAVE: w.u8(e[1]); break;
+    case E.SPAWN: w.u8(e[1]).u8(e[2]); break;
+    case E.PAD: case E.LEAVE: w.u8(e[1]); break;
     case E.TELE: w.u8(e[1]); P3(w, e, 2); break;
     case E.INFO: w.u8(e[1]).u8(e[2]).u8(e[3]).u16(e[4]).str(e[5]); break;
     case E.SAY: w.u8(e[1]).u8(e[2]).u8(e[3]); break;
@@ -66,7 +67,8 @@ export function readEvent(r) {
     case E.PBOUNCE: e.push(r.u16()); R3(r, e); R3(r, e); break;
     case E.PICK: e.push(r.u8(), r.u16(), r.u8()); break;
     case E.PRESP: e.push(r.u16()); break;
-    case E.SPAWN: case E.PAD: case E.LEAVE: e.push(r.u8()); break;
+    case E.SPAWN: e.push(r.u8(), r.u8()); break;
+    case E.PAD: case E.LEAVE: e.push(r.u8()); break;
     case E.TELE: e.push(r.u8()); R3(r, e); break;
     case E.INFO: e.push(r.u8(), r.u8(), r.u8(), r.u16(), r.str()); break;
     case E.SAY: e.push(r.u8(), r.u8(), r.u8()); break;

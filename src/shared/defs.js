@@ -50,7 +50,7 @@ export const E = {
   PBOUNCE: 7,   // id, pos, vel
   PICK: 8,      // player, pickIndex, kind
   PRESP: 9,     // pickIndex
-  SPAWN: 10,    // player
+  SPAWN: 10,    // player, rot (facing 0-3)
   PAD: 11,      // player
   TELE: 12,     // player, x,y,z (from)
   INFO: 13,     // id, flags, team, hue, name

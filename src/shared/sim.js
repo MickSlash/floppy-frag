@@ -132,7 +132,7 @@ export class Sim {
     p.hurtT = 0; p.hazT = 0;
     this.loadout(p);
     for (let i = 0; i < HIST; i++) { p.hist[i * 3] = p.x; p.hist[i * 3 + 1] = p.y; p.hist[i * 3 + 2] = p.z; }
-    this.ev.push([E.SPAWN, p.id]);
+    this.ev.push([E.SPAWN, p.id, best.rot]);
     void sc;
   }
 
