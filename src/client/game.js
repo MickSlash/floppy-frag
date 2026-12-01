@@ -1,9 +1,9 @@
 // The client side of a match: talks to a Room (remote over WebSocket or local in-process),
 // predicts the local player, interpolates everyone else, and renders the world.
-import { DT, B, C, S, E, M, MOD, PK, PHASE, PROTO, MEDAL } from '../shared/defs.js';
+import { DT, B, C, S, E, M, MOD, PK, PHASE, PROTO, MEDAL, MAX_WEAPONS } from '../shared/defs.js';
 import { Writer, Reader, clamp, angDiff, lerp } from '../shared/util.js';
 import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, hit, updateDoors, groundBelow } from '../shared/world.js';
-import { WEAPONS, K, F, initWeapons, wepStep } from '../shared/weapons.js';
+import { WEAPONS, K, F, initWeapons, wepStep, MIN_CHARGE } from '../shared/weapons.js';
 import { THEMES } from '../shared/maps.js';
 import { Room } from '../shared/room.js';
 import { decodeCfg, readSnap, writeCmd, quantCmd } from '../shared/proto.js';
@@ -156,7 +156,8 @@ export class Game {
       const ox = me.x, oy = me.y, oz = me.z, wasAlive = me.alive;
       me.x = m.x; me.y = m.y; me.z = m.z; me.vx = m.vx; me.vy = m.vy; me.vz = m.vz; me.ground = m.ground; me.crouch = m.crouch; me.coy = m.coy; me.tcd = m.tcd;
       me.wi = m.wi; me.cd = m.cd; me.rl = m.rl; me.sw = m.sw; me.fh = m.fh; me.prot = m.prot; me.respawn = m.respawn; me.alive = m.alive;
-      if (m.mag) { me.own = m.own; for (let i = 0; i < 24; i++) if (m.mag[i] != null) { me.mag[i] = m.mag[i]; me.res[i] = m.res[i]; } }
+      me.heat = m.heat; me.hcd = m.hcd; me.ch = m.ch; me.oh = m.oh; me.chm = m.chm;
+      if (m.mag) { me.own = m.own; for (let i = 0; i < MAX_WEAPONS; i++) if (m.mag[i] != null) { me.mag[i] = m.mag[i]; me.res[i] = m.res[i]; } }
       const cmds = this.cmds;
       while (cmds.length && !seqAfter(cmds[0].seq, s.ack)) cmds.shift();
       // replay inputs the server has not processed yet (server reconciliation)
@@ -178,7 +179,7 @@ export class Game {
       if (me.fx & 2) { snd.play('land', null, Math.min(1.5, me.land / 10)); this.dip = Math.min(0.25, me.land * 0.012); }
     }
     const cc = this.phase === PHASE.WARM ? { ...c, b: c.b & ~(B.FIRE | B.ALT) } : c;
-    wepStep(me, cc, DT, this.defs, replay ? NOOP : (mi) => this.localFire(mi), this.inf);
+    wepStep(me, cc, DT, this.defs, replay ? NOOP : (mi, k) => this.localFire(mi, k), this.inf);
   }
 
   // ---------------------------------------------------------------- events
@@ -223,6 +224,13 @@ export class Game {
         if (set.sndVis) this.sndDir.push({ x: mx, y: my, z: mz, t: 0.7, kind: 1 });
         fx.spark(mx, my, mz, 0, 0, 0, col, 0.45, 0.06);
         for (let i = 0; i < pts.length; i += 3) this.tracer(m, mx, my, mz, pts[i], pts[i + 1], pts[i + 2], col);
+        break;
+      }
+      case E.VENT: {
+        // somebody's weapon overheated: steam and a hiss (our own is handled by prediction)
+        if (e[1] === this.myId || !this.entPos(e[1], P)) break;
+        this.heard('overheat', [P[0], P[1] + 1.2, P[2]], 1, 1);
+        fx.burst(P[0], P[1] + 1.25 * this.ph.scale, P[2], 10, 1.5, [0.85, 0.85, 0.9], 0.2, 0.9, -0.3, true, 1);
         break;
       }
       case E.CONE: {
@@ -278,10 +286,11 @@ export class Game {
         break;
       }
       case E.PSPAWN: {
-        const [, id, o, wi, mi, x, y, z, vx, vy, vz] = e, def = this.defs[wi];
+        const [, id, o, wi, mi, x, y, z, vx, vy, vz, k] = e, def = this.defs[wi];
         if (!def) break;
         const m = def.modes[mi];
-        this.proj.set(id, { id, o, wi, mi, m, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, col: weaponColors(def).glow });
+        // sz: visual size (charged shots grow with their charge)
+        this.proj.set(id, { id, o, wi, mi, m, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, col: weaponColors(def).glow, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : 1), lx: x, ly: y, lz: z });
         if (o !== this.myId) { snd.shot(m, [x, y, z]); if (set.sndVis) this.sndDir.push({ x, y, z, t: 0.7, kind: 1 }); const n = this.ents.get(o); if (n) n.fireT = 0.08; }
         if (m.ps === 3) snd.play('quack', [x, y, z]);
         break;
@@ -339,6 +348,7 @@ export class Game {
     for (const k of ['head', 'body', 'arm', 'arm', 'leg', 'leg']) {
       this.fx.chunk(parts[k], x, y + (k === 'head' ? 1.2 : 0.7) * sc, z, (Math.random() - 0.5) * 7, 3 + Math.random() * 5, (Math.random() - 0.5) * 7, w, sc * (k === 'head' && this.mods & MOD.BIGHEAD ? 1.9 : 1));
     }
+    if (this.defs[v.wi]) this.fx.chunk(this.wmesh(v.wi, 1), x, y + 1.1 * sc, z, (Math.random() - 0.5) * 5, 4 + Math.random() * 3, (Math.random() - 0.5) * 5, w, 1.25);   // the weapon drops too
     this.fx.burst(x, y + 1, z, 16, 5, null, 0.08, 0.8, 1, true, 2);
   }
 
@@ -363,14 +373,19 @@ export class Game {
   isEnemy(e) { return e.id !== this.myId && !(this.teams && e.team === this.myTeam); }
 
   /** Cosmetic part of firing, shown instantly; the server decides what was actually hit. */
-  localFire(mi) {
+  localFire(mi, k = 1) {
     const snd = this.app.snd, me = this.me, def = this.defs[me.wi];
-    if (mi < 0) { snd.play('reload', null, def.reload); return; }
+    if (mi === -2) { snd.play('overheat'); this.ventT = 1.4; this.fx.shake = Math.min(1, this.fx.shake + 0.25); return; }
+    if (mi === -3) { snd.play('cooled'); return; }
+    if (mi < 0) { snd.play(def.heat ? 'recharge' : 'reload', null, def.reload); return; }
     const m = def.modes[mi], set = this.app.set, fx = this.fx, col = weaponColors(def).glow;
-    snd.shot(m, null, 0.6);
-    this.vmKick = Math.min(1.5, this.vmKick + 0.3 + m.rec * 0.12);
-    if (!set.motion) this.kick += m.rec * 0.012;
-    fx.shake = Math.min(1, fx.shake + m.rec * 0.04);
+    const ck = m.chg ? 0.5 + 0.5 * k : 1;                   // charged shots hit harder in every sense
+    snd.shot(m, null, 0.6 * (m.chg ? 0.7 + 0.5 * k : 1));
+    if (m.chg) snd.tone({ w: 0, f0: 90, f1: 35, d: 0.35, v: 0.5 * k });
+    this.vmKick = Math.min(1.8, this.vmKick + (0.3 + m.rec * 0.12) * ck);
+    if (!set.motion) this.kick += m.rec * 0.012 * ck;
+    fx.shake = Math.min(1, fx.shake + m.rec * 0.04 * ck);
+    this.inspectT = 0;
     this.flash = 0.06;
     const E3 = this.eye([0, 0, 0]), A = this.aim([0, 0, 0]), c = this.cam;
     const mx = E3[0] + A[0] * 0.55 + c.right[0] * 0.17 - c.up[0] * 0.13, my = E3[1] + A[1] * 0.55 + c.right[1] * 0.17 - c.up[1] * 0.13, mz = E3[2] + A[2] * 0.55 + c.right[2] * 0.17 - c.up[2] * 0.13;
@@ -510,8 +525,11 @@ export class Game {
       }
       if (p.m.ps === 1 || p.m.fx === 5) fx.spark(p.x, p.y, p.z, (Math.random() - 0.5), 0.5, (Math.random() - 0.5), p.m.ps === 3 ? [1, 0.9, 0.3] : [1, 0.55, 0.15], 0.1, 0.3);
       else if (p.m.flags & F.PULL) fx.spark(p.x + (Math.random() - 0.5) * 3, p.y + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3, 0, 0, 0, p.col, 0.06, 0.25);
-      else if (Math.random() < 0.5) fx.spark(p.x, p.y, p.z, 0, 0, 0, p.col, p.m.psz * 0.5, 0.18);
+      else if (Math.random() < 0.5) fx.spark(p.x, p.y, p.z, 0, 0, 0, p.col, p.sz * 0.5, 0.18);
+      // energy shots leave a short glowing streak
+      if (p.m.ps === 4 && Math.hypot(p.x - p.lx, p.y - p.ly, p.z - p.lz) > 0.3) { fx.beam(p.lx, p.ly, p.lz, p.x, p.y, p.z, p.col, p.sz * 0.22, 0.09); p.lx = p.x; p.ly = p.y; p.lz = p.z; }
     }
+    this.chargeFx(dt);
     fx.budget = [0.4, 0.75, 1][set.gfx];
     fx.update(dt);
     // timers
@@ -536,13 +554,68 @@ export class Game {
     }
   }
 
+  /** Position of the first-person muzzle in the world (for effects). */
+  muzzle(out) {
+    const E3 = this.eye(out), A = this.aim([0, 0, 0]), c = this.cam;
+    if (!c.right) return out;
+    for (let i = 0; i < 3; i++) out[i] = E3[i] + A[i] * 0.6 + c.right[i] * 0.2 - c.up[i] * 0.16;
+    return out;
+  }
+  /** Feedback while a shot is being charged or the weapon is venting: rising tone, swirling sparks, steam. */
+  chargeFx(dt) {
+    const me = this.me, def = this.defs[me.wi], fx = this.fx, snd = this.app.snd;
+    if (!def || !me.alive) { this.chT = 0; return; }
+    const m = def.modes[me.chm], P = [0, 0, 0];
+    if (me.ch > 0 && m && m.chg) {
+      const k = Math.min(1, me.ch / m.chg), col = weaponColors(def).glow;
+      this.chK = k;
+      this.chT = (this.chT || 0) - dt;
+      if (this.chT <= 0) {                                  // a tone that climbs with the charge, then pulses when full
+        this.chT = k < 1 ? 0.085 : 0.16;
+        snd.tone({ w: 2, f0: 160 + 900 * k, f1: 190 + 1000 * k, d: 0.1, v: 0.1 + 0.12 * k, n: 0.05 });
+        if (k >= MIN_CHARGE && !this.chReady) { this.chReady = true; snd.play('ui'); }
+      }
+      this.muzzle(P);
+      for (let i = 0; i < 2; i++) {                         // sparks spiralling into the barrel
+        const a = Math.random() * 6.283, r = 0.16 * (1.2 - k * 0.5), c = this.cam;
+        const ox = (c.right[0] * Math.cos(a) + c.up[0] * Math.sin(a)) * r, oy = (c.right[1] * Math.cos(a) + c.up[1] * Math.sin(a)) * r, oz = (c.right[2] * Math.cos(a) + c.up[2] * Math.sin(a)) * r;
+        fx.spark(P[0] + ox, P[1] + oy, P[2] + oz, -ox * 5, -oy * 5, -oz * 5, k > 0.95 ? [1, 1, 1] : col, 0.01 + 0.012 * k, 0.2);
+      }
+    } else { this.chK = 0; this.chReady = false; }
+    if (this.ventT > 0) {
+      this.ventT -= dt;
+      this.muzzle(P);
+      if (Math.random() < 0.6) fx.spark(P[0], P[1] - 0.02, P[2], (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4, [0.9, 0.9, 0.95], 0.04, 0.6, -0.2, true);
+    }
+    if (this.inspectT > 0) this.inspectT -= dt;
+    // other players charging: a growing glow at their weapon
+    for (const e of this.ents.values()) if (e.id !== this.myId && e.flags & 64 && e.flags & 1 && e.vis && Math.random() < 0.5) {
+      const d = this.defs[e.wi];
+      fx.spark(e.x + Math.cos(e.yaw) * 0.8, e.y + 1.25 * this.ph.scale, e.z + Math.sin(e.yaw) * 0.8, 0, 0.3, 0, d ? weaponColors(d).glow : [1, 1, 1], 0.2, 0.15);
+    }
+  }
+  /** Tint for a weapon's energy cells: cyan at rest, white while charging, red as it heats, dark while recharging. */
+  cellTint(heat, charge, oh, reloadK, t, out) {
+    const h = Math.min(1, heat / 100);
+    let r = 1 + h * 4, g = 1 - h * 0.4, b = 1 - h * 0.9, add = charge * 0.75 + h * 0.12;     // heat: cyan -> yellow -> orange
+    if (oh) { const p = 0.55 + 0.45 * Math.sin(t * 16); r *= p; g *= p; b *= p; }
+    if (reloadK > 0) { const kk = reloadK < 0.75 ? 0.12 : 0.12 + (reloadK - 0.75) * 6; r *= kk; g *= kk; b *= kk; if (reloadK > 0.9) add += (reloadK - 0.9) * 6; }   // cells go dark, then flash back on
+    out[0] = r; out[1] = g; out[2] = b; out[3] = add;
+    return out;
+  }
+
   partsOf(e) {
     const team = this.teams ? e.team : 0, key = 'p' + e.hue + '|' + (e.mob ? 1 : 0) + '|' + team;
     let p = this.cache.get(key);
     if (!p) { const d = floppyParts(e.hue, e.mob, team); p = {}; for (const k in d) p[k] = this.R.mesh(d[k]); this.cache.set(key, p); }
     return p;
   }
-  wmesh(i) { return this.mesh('w' + i, () => weaponMesh(this.defs[i])); }
+  /** Weapon GPU mesh. lod 1 = simplified (other players); part 2 = energy cells only (null for most weapons). */
+  wmesh(i, lod = 0, part = 0) {
+    const key = 'w' + i + '|' + lod + part;
+    if (!this.cache.has(key)) { const d = weaponMesh(this.defs[i], lod, part); this.cache.set(key, d ? this.R.mesh(d) : null); }
+    return this.cache.get(key);
+  }
 
   render(dt) {
     const R = this.R, me = this.me, set = this.app.set, fx = this.fx, cam = this.cam, w = this.world, sc = this.ph.scale;
@@ -620,7 +693,9 @@ export class Game {
       if (this.defs[e.wi]) {
         const hx = 0.02 + Math.sin(ap) * 0.36, hyy = sh - Math.cos(ap) * 0.36;
         trs(M2, hx, hyy, 0.3, 0, e.pitch + (e.fireT > 0 ? 0.25 : 0), 0, 1.25);
-        R.draw(this.wmesh(e.wi), mul(M0, base, M2), tint);
+        const cells = this.wmesh(e.wi, 1, 2);
+        R.draw(this.wmesh(e.wi, 1, cells ? 1 : 0), mul(M0, base, M2), tint);
+        if (cells) R.draw(cells, M0, this.cellTint(e.flags & 128 ? 100 : 0, e.flags & 64 ? 0.8 : 0, e.flags & 128, e.flags & 32 ? 0.4 : 0, t, CELL));
       }
       if (set.gfx > 0 && dist < 45 && shadows < 24) {
         const g = groundBelow(w, e.x, e.y + 0.3, e.z, 0.2, 8);
@@ -632,7 +707,7 @@ export class Game {
       const m = this.mesh('j' + p.wi + '|' + p.mi, () => projMesh(p.m.ps, this.defs[p.wi]));
       const sp = Math.hypot(p.vx, p.vz), s = p.m.psz;
       const duck = p.m.ps === 3, tumble = p.m.ps === 2 || p.m.ps === 5 || p.m.ps === 7 || p.m.ps === 0;
-      trs(M0, p.x, p.y + (duck ? Math.abs(Math.sin(p.age * 12)) * 0.08 : 0), p.z, p.stuck ? p.id : Math.atan2(p.vz, p.vx), tumble ? p.spin : duck ? Math.sin(p.age * 14) * 0.25 : Math.atan2(p.vy, sp), p.m.ps === 1 ? p.spin : 0, s);
+      trs(M0, p.x, p.y + (duck ? Math.abs(Math.sin(p.age * 12)) * 0.08 : 0), p.z, p.stuck ? p.id : Math.atan2(p.vz, p.vx), tumble ? p.spin : duck ? Math.sin(p.age * 14) * 0.25 : Math.atan2(p.vy, sp), p.m.ps === 1 ? p.spin : 0, p.sz * (p.m.chg ? 1 + 0.12 * Math.sin(p.age * 30) : 1));
       R.draw(m, M0);
     }
     for (const d of fx.debris) { trs(M0, d.x, d.y, d.z, d.yaw, d.pitch, d.roll, d.scale); R.draw(d.mesh, M0, d.life < 1 ? [d.life, d.life, d.life, 0] : null); }
@@ -675,8 +750,16 @@ export class Game {
       const A = cam.fwd, Rv = cam.right, U = cam.up;
       const x = E3[0] + A[0] * f + Rv[0] * rgt + U[0] * up, y = E3[1] + A[1] * f + Rv[1] * rgt + U[1] * up, z = E3[2] + A[2] * f + Rv[2] * rgt + U[2] * up;
       const s = Math.min(0.62, 0.3 / muzzleOf(def) + 0.2);
-      trs(M0, x, y, z, yaw - 0.06, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8, rl * 0.6, s);
-      R.draw(this.wmesh(me.wi), M0, me.prot > 0 ? [1, 1, 1, 0.15] : null);
+      // procedural extras: idle breathing, charge vibration, overheat tilt (venting), inspect turn
+      const ck = this.chK || 0, vib = ck * 0.004, idle = motion ? Math.sin(t * 1.3) * 0.004 : 0;
+      const hot = me.oh ? 1 : 0, vt = this.ventK = (this.ventK || 0) + (hot - (this.ventK || 0)) * Math.min(1, dt * 8);
+      const ins = this.inspectT > 0 ? Math.sin(Math.min(1, (2.4 - this.inspectT) / 2.4) * Math.PI) : 0;
+      const jx = (Math.random() - 0.5) * vib, jy = (Math.random() - 0.5) * vib;
+      const cells = this.wmesh(me.wi, 0, 2);
+      trs(M0, x + Rv[0] * jx + U[0] * (jy + idle) - A[0] * ck * 0.03, y + Rv[1] * jx + U[1] * (jy + idle + ins * 0.05) - A[1] * ck * 0.03, z + Rv[2] * jx + U[2] * (jy + idle) - A[2] * ck * 0.03,
+        yaw - 0.06 + ins * 1.1, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9, s);
+      R.draw(this.wmesh(me.wi, 0, cells ? 1 : 0), M0, me.prot > 0 ? [1, 1, 1, 0.15] : me.oh ? [1.25, 0.9, 0.9, 0.04] : null);
+      if (cells) R.draw(cells, M0, this.cellTint(me.heat, ck, me.oh, me.rl > 0 ? 1 - me.rl / def.reload : 0, t, CELL));
       if (this.flash > 0 && set.flash) {
         const L = muzzleOf(def) * s + 0.05, q = fx.add, c = weaponColors(def).glow, r = 0.09 + Math.random() * 0.05;
         const fxm = x + M0[0] / s * L, fym = y + M0[1] / s * L + 0.03, fzm = z + M0[2] / s * L;
@@ -688,6 +771,7 @@ export class Game {
   }
 }
 const NOOP = () => {};
+const CELL = [1, 1, 1, 0];
 const HITTINT = [1, 1, 1, 0.55];
 const PICKCOL = [[1, 0.3, 0.3, 0], [1, 0.8, 0.2, 0], [0.3, 0.6, 1, 0], [0.4, 1, 0.4, 0], [1, 1, 1, 0]];
 const MEDAL_KEYS = [[MEDAL.HEAD, 'm_head'], [MEDAL.DOUBLE, 'm_double'], [MEDAL.MULTI, 'm_multi'], [MEDAL.STREAK3, 'm_s3'], [MEDAL.STREAK5, 'm_s5'], [MEDAL.STREAK8, 'm_s8'],

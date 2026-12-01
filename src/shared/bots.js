@@ -28,7 +28,7 @@ export function newBrain(pers, skill, rnd) {
   return {
     pers: pers | 0, skill, rnd, path: null, pi: 0, goalT: 0, goalKind: 0, tgt: -1, vis: false, seenT: 0, sx: 0, sy: 0, sz: 0,
     react: 0, errY: 0, errP: 0, errT: 0, tErrY: 0, tErrP: 0, strafe: 1, strafeT: 0, think: rnd() * 0.2, stuckT: 0, lx: 0, lz: 0,
-    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 24 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
+    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 25 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
     cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 },
   };
 }
@@ -129,7 +129,7 @@ function decide(sim, p, b) {
     return;
   }
   // duck behind cover while reloading or when hurt and under fire
-  if (tgt && b.vis && b.goalKind !== 5 && (low || p.rl > 0.4) && b.pers !== PERS.AGGRO && !p.mob && s >= 1) {
+  if (tgt && b.vis && b.goalKind !== 5 && (low || p.rl > 0.4 || p.oh) && b.pers !== PERS.AGGRO && !p.mob && s >= 1) {
     const c = findCover(sim, p, tgt);
     if (c >= 0) { plan(sim, p, b, nav.x[c], nav.y[c], nav.z[c], 5, 1.8); return; }
   }
@@ -150,7 +150,7 @@ function decide(sim, p, b) {
   }
   // grab something useful that is close by, even in the middle of a fight
   let owned = 0;
-  for (let i = 0; i < 24; i++) owned += (p.own >>> i) & 1;
+  for (let i = 0; i < 25; i++) owned += (p.own >>> i) & 1;
   if (!p.mob && b.goalKind !== 2 && (owned < 3 || rnd() < 0.3)) {
     const k = nearestPickup(sim, p, (kind) => (kind >= PK.WEAPON ? !((p.own >>> (kind - PK.WEAPON)) & 1) && sim.mode !== M.GG && sim.mode !== M.INSTA && !(sim.mods & 36) : kind === PK.ARMOR ? p.armor < 50 : kind === PK.MEGA));
     if (k && Math.hypot(k.x - p.x, k.z - p.z) < (owned < 3 ? 26 : 12) && plan(sim, p, b, k.x, k.y, k.z, 2, 5)) return;
@@ -275,16 +275,25 @@ export function botThink(sim, p) {
   cmd.yaw = p.yaw + clamp(angDiff(p.yaw, wantYaw), -turn, turn);
   cmd.pitch = clamp(p.pitch + clamp(wantPitch - p.pitch, -turn, turn), -1.5, 1.5);
 
-  // ---- firing: bursts with pauses at low skill; tap for semi-auto weapons
-  if (canFire && !sim.cfg.training) {
+  // ---- firing: bursts with pauses at low skill; tap for semi-auto weapons; charged shots are held, then released;
+  //      weapons that overheat are given time to cool (better bots stop before the gauge is full)
+  const alt = def.modes[1], dist3 = tgt ? Math.hypot(tgt.x - p.x, tgt.y - p.y, tgt.z - p.z) : 0;
+  if (def.heat) { if (p.heat > (s >= 2 ? 82 : 101)) b.cooling = true; else if (p.heat < 40) b.cooling = false; } else b.cooling = false;
+  if (p.ch > 0) {
+    // already charging: keep holding until full, as long as the target is still worth it; letting go fires
+    const cm = def.modes[p.chm];
+    if (cm && p.ch < cm.chg * 0.98 && tgt && tgt.alive && (b.vis || p.ch < cm.chg * 0.5)) cmd.b |= p.chm ? B.ALT : B.FIRE;
+  } else if (canFire && !sim.cfg.training && !p.oh && !b.cooling) {
     b.burstT -= DT;
     if (b.burstT < -tab('hold', s) * (1 + rnd())) b.burstT = 0.4 + rnd() * 0.8;
     if (b.burstT > 0) {
-      const alt = def.modes[1];
-      const useAlt = alt && alt.k !== K.ZOOM && (b.pers === PERS.CHAOTIC || b.pers === PERS.AGGRO) && (sim.tick + p.id * 37) % 240 < 40 && p.mag[p.wi] >= alt.cost;
+      const window = (sim.tick + p.id * 37) % 240 < 40;
+      // a charged special is worth it at medium range (never where its own blast would hurt), or to dump heat-free damage
+      const charged = alt && alt.chg > 0 && alt.k !== K.ZOOM && p.mag[p.wi] >= alt.cost && dist3 > Math.max(5, alt.rad * 1.3) && dist3 < 45 && (window || (b.pers === PERS.SNIPER && (sim.tick + p.id * 37) % 240 < 110));
+      const useAlt = charged || (alt && alt.k !== K.ZOOM && !alt.chg && (b.pers === PERS.CHAOTIC || b.pers === PERS.AGGRO) && window && p.mag[p.wi] >= alt.cost);
       const mm = useAlt ? alt : m;
       b.fireTog ^= 1;
-      if (mm.auto || b.fireTog) cmd.b |= useAlt ? B.ALT : B.FIRE;
+      if (mm.auto || mm.chg || b.fireTog) cmd.b |= useAlt ? B.ALT : B.FIRE;
       if (alt && alt.k === K.ZOOM && b.pers === PERS.SNIPER && Math.hypot(tgt.x - p.x, tgt.z - p.z) > 14) cmd.b |= B.ALT;
     }
   }

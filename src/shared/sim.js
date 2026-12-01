@@ -4,6 +4,9 @@ import { DT, TICK, B, M, MOD, E, MEDAL, SAY, PK, PHASE, MAX_PLAYERS, MAX_WEAPONS
 import { clamp, rng, angDiff } from './util.js';
 import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, los, hit, updateDoors, boxFree } from './world.js';
 import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon } from './weapons.js';
+
+/** Damage / knockback and blast-radius multipliers of a shot released at charge k (0..1). */
+const chargeDmg = (k) => 0.4 + 0.6 * k, chargeRad = (k) => 0.6 + 0.4 * k;
 import { buildNav } from './nav.js';
 import { botThink, newBrain } from './bots.js';
 
@@ -150,7 +153,9 @@ export class Sim {
     p.ammoDirty = true;
   }
   /** Gun Game ladder: start with the big toys, finish with the humble pistol. */
-  ggWeapon(level) { const n = Math.min(this.defs.length, 12); return clamp(n - 1 - level, 0, n - 1); }
+  ggWeapon(level) { const n = this.ggLevels(); return clamp(n - 1 - level, 0, n - 1); }
+  /** Gun Game uses the built-in weapons only (custom ones would make the ladder unfair). */
+  ggLevels() { return Math.min(this.defs.length, WEAPONS.length); }
 
   ally(a, b) { return a !== b && this.teams && a.team === b.team; }
   eyeY(p) { return p.y + (p.crouch ? PH.eyeC : PH.eye) * this.ph.scale; }
@@ -173,7 +178,7 @@ export class Sim {
     if (p.prot > 0) { p.prot -= DT; if (cmd.b & (B.FIRE | B.ALT)) p.prot = 0; }
     const c = this.phase === PHASE.WARM ? { ...cmd, b: cmd.b & ~(B.FIRE | B.ALT) } : cmd;
     const before = p.mag[p.wi], wi = p.wi;
-    wepStep(p, c, DT, this.defs, (mi) => mi >= 0 && this.shoot(p, mi), this.inf);
+    wepStep(p, c, DT, this.defs, (mi, k) => { if (mi >= 0) this.shoot(p, mi, k); else if (mi === -2) this.ev.push([E.VENT, p.id]); }, this.inf);
     if (p.wi !== wi || p.mag[p.wi] !== before) p.ammoDirty = true;
   }
   canRespawn(p) {
@@ -217,8 +222,9 @@ export class Sim {
     if (best > cone) { d[0] = bx; d[1] = by; d[2] = bz; }
   }
 
-  shoot(p, mi) {
+  shoot(p, mi, k = 1) {
     const def = this.defs[p.wi], m = def.modes[mi], w = this.w;
+    const cd = m.chg ? chargeDmg(k) : 1, cr = m.chg ? chargeRad(k) : 1;      // charged shots scale with the charge
     const ox = p.x, oy = this.eyeY(p), oz = p.z;
     const cp = Math.cos(p.pitch), aim = [cp * Math.cos(p.yaw), Math.sin(p.pitch), cp * Math.sin(p.yaw)];
     this.assistDir(p, ox, oy, oz, aim, m);
@@ -251,7 +257,7 @@ export class Sim {
       if (m.k === K.PROJ) {
         // start slightly in front of the eye, but never inside a wall
         const t = Math.min(0.6, rayWorld(w, ox, oy, oz, dx, dy, dz, 0.7) - 0.1);
-        this.spawnProj(p, mi, ox + dx * t, oy - 0.12 + dy * t, oz + dz * t, dx * m.spd, dy * m.spd, dz * m.spd);
+        this.spawnProj(p, mi, ox + dx * t, oy - 0.12 + dy * t, oz + dz * t, dx * m.spd, dy * m.spd, dz * m.spd, m.chg ? k : 1);
         continue;
       }
       const pierce = m.k === K.BEAM;
@@ -267,7 +273,7 @@ export class Sim {
       }
       hits.sort((a, b) => a[0] - b[0]);
       for (const [t, q, head] of hits) {
-        let dmg = m.dmg * (head ? m.head : 1);
+        let dmg = m.dmg * cd * (head ? m.head : 1);
         if (!pierce && m.spread > 2 && t > 12) dmg *= clamp(1.4 - t / 30, 0.4, 1);   // scatter guns fall off
         if (m.knock) this.push(q, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
         this.damage(q, dmg, p, p.wi, head ? 1 : 0, ox + dx * t, oy + dy * t, oz + dz * t, t);
@@ -275,7 +281,7 @@ export class Sim {
       }
       const ex = ox + dx * end, ey = oy + dy * end, ez = oz + dz * end;
       ends.push(ex, ey, ez);
-      if (m.rad > 0 && end < 299) this.explode(ex - dx * 0.1, ey - dy * 0.1, ez - dz * 0.1, m, p, p.wi, bigboom);
+      if (m.rad > 0 && end < 299) this.explode(ex - dx * 0.1, ey - dy * 0.1, ez - dz * 0.1, m, p, p.wi, bigboom * cr, null, cd);
     }
     if (ends.length) this.ev.push([E.SHOT, p.id, p.wi, mi, ends]);
   }
@@ -285,12 +291,12 @@ export class Sim {
     if (q.vy > 1) { q.ground = false; q.coy = 0; }
   }
 
-  spawnProj(p, mi, x, y, z, vx, vy, vz) {
+  spawnProj(p, mi, x, y, z, vx, vy, vz, k = 1) {
     if (this.proj.length > 220) this.endProj(this.proj[0], false);
     const m = this.defs[p.wi].modes[mi];
-    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0 };
+    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0, k, c: m.chg ? chargeDmg(k) : 1, cr: m.chg ? chargeRad(k) : 1 };
     this.proj.push(pr);
-    this.ev.push([E.PSPAWN, pr.id, p.id, p.wi, mi, x, y, z, vx, vy, vz]);
+    this.ev.push([E.PSPAWN, pr.id, p.id, p.wi, mi, x, y, z, vx, vy, vz, k]);
   }
   endProj(pr, boom) {
     const i = this.proj.indexOf(pr);
@@ -298,7 +304,7 @@ export class Sim {
     this.proj.splice(i, 1);
     const big = boom && pr.m.rad > 0;
     this.ev.push([E.PEND, pr.id, pr.x, pr.y, pr.z, big ? 1 : 0]);
-    if (big) this.explode(pr.x, pr.y, pr.z, pr.m, this.byId(pr.o), pr.wi, this.mods & MOD.BIGBOOM ? 1.8 : 1, pr);
+    if (big) this.explode(pr.x, pr.y, pr.z, pr.m, this.byId(pr.o), pr.wi, (this.mods & MOD.BIGBOOM ? 1.8 : 1) * pr.cr, pr, pr.c);
   }
 
   stepProj(pr) {
@@ -329,7 +335,7 @@ export class Sim {
         const tw = rayWorld(w, pr.x, pr.y, pr.z, dx, dy, dz, len);
         const nx = hit.nx, ny = hit.ny, nz = hit.nz, hs = hit.s;
         let tp = tw, victim = null;
-        const bx = [], r = m.psz * 0.5;
+        const bx = [], r = m.psz * 0.5 * (m.chg ? 0.5 + 0.5 * pr.k : 1);
         for (const q of this.players) {
           if (!q.alive || (q.id === pr.o && (pr.age < 0.25 || !m.rad)) || (owner && this.ally(owner, q))) continue;
           this.boxAt(q, 0, bx);
@@ -340,7 +346,7 @@ export class Sim {
           pr.x += dx * tp; pr.y += dy * tp; pr.z += dz * tp;
           if (!m.rad) {
             if (m.knock) this.push(victim, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
-            this.damage(victim, m.dmg, owner, pr.wi, 0, pr.x, pr.y, pr.z, 0, pr);
+            this.damage(victim, m.dmg * pr.c, owner, pr.wi, 0, pr.x, pr.y, pr.z, 0, pr);
           }
           pr.direct = victim;
           return this.endProj(pr, true);
@@ -374,7 +380,7 @@ export class Sim {
     }
   }
 
-  explode(x, y, z, m, owner, wi, scale, pr) {
+  explode(x, y, z, m, owner, wi, scale, pr, c = 1) {
     const R = m.rad * scale;
     this.ev.push([E.BOOM, x, y, z, R, wi]);
     for (const q of this.players) {
@@ -386,9 +392,9 @@ export class Sim {
       const direct = pr && pr.direct === q;
       if (d >= R || (!direct && !los(this.w, x, y, z, q.x, q.y + h * 0.6, q.z) && !los(this.w, x, y, z, q.x, q.y + 0.15, q.z))) continue;
       const f = direct ? 1 : 1 - d / R, self = q === owner;
-      const l = Math.hypot(dx, dy + 0.6, dz) || 1, kn = m.knock * (0.35 + 0.65 * f) * (self ? 1.15 : 1);
+      const l = Math.hypot(dx, dy + 0.6, dz) || 1, kn = m.knock * c * (0.35 + 0.65 * f) * (self ? 1.15 : 1);
       this.push(q, (dx / l) * kn, ((dy + 0.6) / l) * kn * (m.knock < 0 ? 0.3 : 1) + (m.knock > 0 ? 1.5 * f : 0), (dz / l) * kn);
-      this.damage(q, m.dmg * (0.2 + 0.8 * f) * (self ? 0.35 : 1), owner, wi, 0, cx, cy, cz, 0, pr);
+      this.damage(q, m.dmg * c * (0.2 + 0.8 * f) * (self ? 0.35 : 1), owner, wi, 0, cx, cy, cz, 0, pr);
     }
   }
 
@@ -454,7 +460,7 @@ export class Sim {
       case M.TDM: by.score++; this.ts[by.team]++; break;
       case M.GG:
         by.score++; by.ggl++;
-        if (by.ggl >= Math.min(this.defs.length, 12)) { this.finish(by.id, 0); break; }
+        if (by.ggl >= this.ggLevels()) { this.finish(by.id, 0); break; }
         this.ev.push([E.SAY, SAY.GG_LEVEL, by.id, by.ggl]);
         if (by.alive) { const hp = by.hp, ar = by.armor; this.loadout(by); by.hp = hp; by.armor = ar; }
         break;

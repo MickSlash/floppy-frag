@@ -36,6 +36,7 @@ export class Input {
       if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (e.code.startsWith('Digit')) this.wsel = (+e.code[5] + 9) % 10;
       if (e.code === 'KeyQ') this.cycle(1);
+      if (e.code === 'KeyI') { app.game.inspectT = 2.4; app.snd.play('inspect'); }
       if (e.code === 'F3') { app.set.diag = !app.set.diag; e.preventDefault(); }
       if (e.code === 'Escape' || e.code === 'KeyP') app.pause();
     });
@@ -157,8 +158,8 @@ export class Input {
       d.style.left = `calc(${(s.lefty ? 1 - p[0] : p[0]) * 100}% - ${size / 2}px)`;
       d.style.top = `calc(${p[1] * 100}% - ${size / 2}px)`;
       d.textContent = t('b_' + name);
-      // Easy Fun hides the buttons a beginner does not need
-      d.style.display = this.app.set.preset === 0 && (name === 'crouch' || name === 'alt') && !this.app.touchEdit ? 'none' : '';
+      // Easy Fun hides the button a beginner does not need; the special-fire button always stays (charged shots need it)
+      d.style.display = this.app.set.preset === 0 && name === 'crouch' && !this.app.touchEdit ? 'none' : '';
     }
   }
   showStick(T) {

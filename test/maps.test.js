@@ -50,7 +50,7 @@ test('six built-in maps: valid, cached, fixed points of sanitizeMap, with spawns
     assert.ok(w.picks.length >= 10, `${m.name}: ${w.picks.length} pickups`);
     assert.ok(w.hills.length >= 1, `${m.name}: has a hill`);
     assert.ok(w.picks.some((p) => p.kind >= PK.WEAPON) && w.picks.some((p) => p.kind === PK.HP), `${m.name}: weapons and health`);
-    for (const p of w.picks) assert.ok(p.kind <= PK.AMMO || (p.kind >= PK.WEAPON && p.kind < PK.WEAPON + 12), `${m.name}: pickup kind ${p.kind} exists`);
+    for (const p of w.picks) assert.ok(p.kind <= PK.AMMO || (p.kind >= PK.WEAPON && p.kind < PK.WEAPON + 13), `${m.name}: pickup kind ${p.kind} exists`);
     for (const t of w.teles) assert.ok(t.dest >= 0, `${m.name}: every teleporter leads somewhere`);
     assert.ok(m.items.length < 400);
   }

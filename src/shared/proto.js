@@ -1,6 +1,6 @@
 // Binary wire protocol shared by client and server. See docs/PROTOCOL.md for the byte layouts.
 // Positions are 16-bit fixed point (1/32 m), angles 16/8 bit; snapshots are delta-compressed per client.
-import { E, S } from './defs.js';
+import { E, S, MAX_WEAPONS } from './defs.js';
 import { Writer, Reader, clamp } from './util.js';
 import { encodeMap, decodeMap } from './maps.js';
 import { encodeWeapon, decodeWeapon } from './weapons.js';
@@ -41,13 +41,13 @@ export function writeEvent(w, e) {
     case E.HIT: w.u8(e[1]).u8(e[2]).u8(e[3]).u8(e[4]); P3(w, e, 5); break;
     case E.KILL: w.u8(e[1]).u8(e[2]).u8(e[3]).u16(e[4]); break;
     case E.BOOM: P3(w, e, 1); w.u8(clamp(Math.round(e[4] * 10), 0, 255)).u8(e[5] < 0 ? 255 : e[5]); break;
-    case E.PSPAWN: w.u16(e[1]).u8(e[2]).u8(e[3]).u8(e[4]); P3(w, e, 5); P3(w, e, 8); break;
+    case E.PSPAWN: w.u16(e[1]).u8(e[2]).u8(e[3]).u8(e[4]); P3(w, e, 5); P3(w, e, 8); w.u8(Math.round((e[11] == null ? 1 : e[11]) * 255)); break;
     case E.PEND: w.u16(e[1]); P3(w, e, 2); w.u8(e[5]); break;
     case E.PBOUNCE: w.u16(e[1]); P3(w, e, 2); P3(w, e, 5); break;
     case E.PICK: w.u8(e[1]).u16(e[2]).u8(e[3]); break;
     case E.PRESP: w.u16(e[1]); break;
     case E.SPAWN: w.u8(e[1]).u8(e[2]); break;
-    case E.PAD: case E.LEAVE: w.u8(e[1]); break;
+    case E.PAD: case E.LEAVE: case E.VENT: w.u8(e[1]); break;
     case E.TELE: w.u8(e[1]); P3(w, e, 2); break;
     case E.INFO: w.u8(e[1]).u8(e[2]).u8(e[3]).u16(e[4]).str(e[5]); break;
     case E.SAY: w.u8(e[1]).u8(e[2]).u8(e[3]); break;
@@ -62,13 +62,13 @@ export function readEvent(r) {
     case E.HIT: e.push(r.u8(), r.u8(), r.u8(), r.u8()); R3(r, e); break;
     case E.KILL: e.push(r.u8(), r.u8(), r.u8(), r.u16()); break;
     case E.BOOM: R3(r, e); e.push(r.u8() / 10, r.u8()); break;
-    case E.PSPAWN: e.push(r.u16(), r.u8(), r.u8(), r.u8()); R3(r, e); R3(r, e); break;
+    case E.PSPAWN: e.push(r.u16(), r.u8(), r.u8(), r.u8()); R3(r, e); R3(r, e); e.push(r.u8() / 255); break;
     case E.PEND: e.push(r.u16()); R3(r, e); e.push(r.u8()); break;
     case E.PBOUNCE: e.push(r.u16()); R3(r, e); R3(r, e); break;
     case E.PICK: e.push(r.u8(), r.u16(), r.u8()); break;
     case E.PRESP: e.push(r.u16()); break;
     case E.SPAWN: e.push(r.u8(), r.u8()); break;
-    case E.PAD: case E.LEAVE: e.push(r.u8()); break;
+    case E.PAD: case E.LEAVE: case E.VENT: e.push(r.u8()); break;
     case E.TELE: e.push(r.u8()); R3(r, e); break;
     case E.INFO: e.push(r.u8(), r.u8(), r.u8(), r.u16(), r.str()); break;
     case E.SAY: e.push(r.u8(), r.u8(), r.u8()); break;
@@ -83,7 +83,7 @@ export function readEvent(r) {
 function quant(p, o) {
   o[0] = qp(p.x); o[1] = qp(p.y); o[2] = qp(p.z);
   o[3] = Math.round((((p.yaw % TAU) + TAU) % TAU) / TAU * 65535) & 65535; o[4] = clamp(Math.round(p.pitch * 80), -127, 127);
-  o[5] = (p.alive ? 1 : 0) | (p.ground ? 2 : 0) | (p.crouch ? 4 : 0) | (p.prot > 0 ? 8 : 0) | (p.zoom ? 16 : 0) | (p.rl > 0 ? 32 : 0);
+  o[5] = (p.alive ? 1 : 0) | (p.ground ? 2 : 0) | (p.crouch ? 4 : 0) | (p.prot > 0 ? 8 : 0) | (p.zoom ? 16 : 0) | (p.rl > 0 ? 32 : 0) | (p.ch > 0 ? 64 : 0) | (p.oh ? 128 : 0);
   o[6] = p.wi;
   o[7] = clamp(Math.ceil(p.hp), 0, 255); o[8] = clamp(Math.ceil(p.armor), 0, 255);
   o[9] = p.score; o[10] = p.kills; o[11] = p.deaths; o[12] = Math.min(255, p.streak); o[13] = p.ggl; o[14] = Math.min(255, p.ping >> 2);
@@ -101,12 +101,13 @@ export function writeSnap(w, sim, me, ack, last, events) {
   w.i16(sim.ts[1]).i16(sim.ts[2]).u8(sim.hill).u8(sim.hillOwner == null ? 255 : sim.hillOwner).u8(sim.wave).u8(sim.lives).u8(Math.min(255, sim.mobsLeft));
   // own player: full precision, everything prediction needs to restart from
   if (me) {
-    w.u8(1 | (me.ground ? 2 : 0) | (me.crouch ? 4 : 0) | (me.ammoDirty ? 8 : 0) | (me.alive ? 16 : 0));
+    w.u8(1 | (me.ground ? 2 : 0) | (me.crouch ? 4 : 0) | (me.ammoDirty ? 8 : 0) | (me.alive ? 16 : 0) | (me.oh ? 32 : 0) | (me.chm ? 64 : 0));
     w.f32(me.x).f32(me.y).f32(me.z).f32(me.vx).f32(me.vy).f32(me.vz).f32(me.coy).f32(me.tcd);
     w.u8(me.wi).f32(me.cd).f32(me.rl).f32(me.sw).u8(me.fh).u8(clamp(Math.ceil(me.prot * 20), 0, 255)).u8(clamp(Math.ceil(me.respawn * 20), 0, 255));
+    w.f32(me.heat).f32(me.hcd).f32(me.ch);                 // heat gauge, cooling delay, charge held (prediction state)
     if (me.ammoDirty) {
       w.u32(me.own);
-      for (let i = 0; i < 24; i++) if ((me.own >>> i) & 1) w.u8(me.mag[i]).u16(me.res[i]);
+      for (let i = 0; i < MAX_WEAPONS; i++) if ((me.own >>> i) & 1) w.u8(me.mag[i]).u16(me.res[i]);
       me.ammoDirty = false;
     }
   } else w.u8(0);
@@ -142,12 +143,14 @@ export function readSnap(r) {
   };
   const f = r.u8();
   if (f & 1) {
-    const m = (s.me = { ground: !!(f & 2), crouch: f & 4 ? 1 : 0, alive: !!(f & 16) });
+    const m = (s.me = { ground: !!(f & 2), crouch: f & 4 ? 1 : 0, alive: !!(f & 16), oh: f & 32 ? 1 : 0, chm: f & 64 ? 1 : 0 });
     m.x = r.f32(); m.y = r.f32(); m.z = r.f32(); m.vx = r.f32(); m.vy = r.f32(); m.vz = r.f32(); m.coy = r.f32(); m.tcd = r.f32();
     m.wi = r.u8(); m.cd = r.f32(); m.rl = r.f32(); m.sw = r.f32(); m.fh = r.u8(); m.prot = r.u8() / 20; m.respawn = r.u8() / 20;
+    m.heat = r.f32(); m.hcd = r.f32(); m.ch = r.f32();
+    for (const k in m) if (typeof m[k] === 'number' && !Number.isFinite(m[k])) throw new RangeError('bad snapshot');
     if (f & 8) {
       m.own = r.u32(); m.mag = []; m.res = [];
-      for (let i = 0; i < 24; i++) if ((m.own >>> i) & 1) { m.mag[i] = r.u8(); m.res[i] = r.u16(); }
+      for (let i = 0; i < MAX_WEAPONS; i++) if ((m.own >>> i) & 1) { m.mag[i] = r.u8(); m.res[i] = r.u16(); }
     }
   }
   for (let n = r.u8(); n > 0; n--) {

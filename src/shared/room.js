@@ -32,7 +32,7 @@ export class Room {
   }
   attach(p, c) {
     const sim = this.sim;
-    c.pid = p.id; c.last = new Map(); c.ack = 0; c.queue = []; c.pre = [];
+    c.pid = p.id; c.last = new Map(); c.ack = 0; c.queue = []; c.pre = []; c.credit = 2;
     this.clients.set(p.id, c);
     p.ammoDirty = true;
     const w = new Writer(this.cfgBytes.length + 16);
@@ -41,7 +41,7 @@ export class Room {
     // bring the newcomer up to date: roster, taken pickups, live projectiles
     for (const q of sim.players) c.pre.push([E.INFO, q.id, (q.bot ? 1 : 0) | (q.mob ? 2 : 0) | (q.bot ? q.bot.pers << 2 : 0), q.team, q.hue, q.name]);
     sim.picks.forEach((k, i) => { if (k.t > 0) c.pre.push([E.PICK, 255, i, k.kind]); });
-    for (const pr of sim.proj) c.pre.push([E.PSPAWN, pr.id, pr.o, pr.wi, pr.mi, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz]);
+    for (const pr of sim.proj) c.pre.push([E.PSPAWN, pr.id, pr.o, pr.wi, pr.mi, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz, pr.k]);
   }
   /** A client went away. keep=true: a bot drives the player until they reconnect. */
   leave(pid, keep) {
@@ -88,15 +88,20 @@ export class Room {
     for (const [pid, c] of this.clients) {
       const p = sim.byId(pid);
       if (!p) continue;
-      // one command per tick; if the client is running slightly fast, catch up two at a time
-      let n = c.queue.length > 4 ? 2 : 1;
-      while (n-- > 0 && c.queue.length) {
+      // Each real tick grants one command of credit (banked up to 6 to absorb jitter). A backlog is
+      // caught up two commands at a time, but never beyond the credit: over any stretch of time a
+      // client gets exactly as many simulation ticks as have really elapsed, however much it sends.
+      c.credit = Math.min(6, c.credit + 1);
+      let n = c.queue.length > 4 ? 2 : 1, ran = false;
+      while (n-- > 0 && c.queue.length && c.credit >= 1) {
         const cmd = c.queue.shift();
+        c.credit--;
         p.lag = clamp(sim.tick - cmd.rt, 0, 18);          // lag compensation window: max 300 ms
         sim.playerCmd(p, cmd);
         c.ack = cmd.seq;
+        ran = true;
       }
-      if (!c.queue.length && !p.alive) sim.playerCmd(p, p.cmd);   // respawn timers run even without input
+      if (!ran && !p.alive) sim.playerCmd(p, p.cmd);      // respawn timers run even without input (once per tick)
     }
     sim.step();
     if (sim.tick % this.snapEvery === 0) this.broadcast();

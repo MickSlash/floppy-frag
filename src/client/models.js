@@ -119,18 +119,21 @@ export function floppyParts(hue, mob, team) {
 
 /** Colours used by a weapon (also by its projectiles, tracers and particles). */
 export function weaponColors(def) {
-  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl(def.hue, 0.95, 0.65) };
+  // the Redline body (8) carries energy cells in the complementary colour: red hull, cyan plasma
+  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : 0)) % 360, 0.95, 0.65) };
 }
 
 /** Length from grip to muzzle for each body shape (before size scaling). */
-const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46];
+const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93];
 export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 
 /**
  * Weapon model built from a body shape plus optional parts (bitmask), pointing along +X with the
  * grip at the origin. Built-in and editor-made weapons use exactly the same generator.
  */
-export function weaponMesh(def) {
+export function weaponMesh(def, lod = 0, part = 0) {
+  if (def.body === 8) return redline(def, lod, part);
+  if (part === 2) return null;
   const { main, acc, glow } = weaponColors(def), m = new MB(), s = m4();
   trs(s, 0, 0, 0, 0, 0, 0, def.size);
   m.at(s);
@@ -158,6 +161,86 @@ export function weaponMesh(def) {
   if (p & 512) m.cbox(0.2, 0.03, 0, 0.14, 0.03, 0.085, acc);                                                                             // side stripe
   if (p & 1024) m.cyl(L + 0.06, 0.0, 0, 0.02, 0, 0.16, 4, METAL, 0, 'x');                                                                // spike
   if (p & 2048) { m.ball(0.05, 0.2, 0, 0.07, 0.065, 0.065, [1, 0.85, 0.1], 0.1, 6); m.cyl(0.13, 0.19, 0, 0.03, 0, 0.07, 4, [1, 0.5, 0.1], 0, 'x'); m.cbox(0.08, 0.22, 0.05, 0.02, 0.02, 0.02, DARK); m.cbox(0.08, 0.22, -0.05, 0.02, 0.02, 0.02, DARK); }   // rubber duck mascot
+  return m.data();
+}
+
+/** Extrude a convex polygon drawn counter-clockwise in the X-Y plane from z0 to z1. */
+function prism(m, pts, z0, z1, col, e = 0) {
+  const n = pts.length, side = mul(col, 0.84);
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    m.quad([a[0], a[1], z1], [a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], side, e);
+  }
+  for (let i = 1; i < n - 1; i++) {
+    m.tri([pts[0][0], pts[0][1], z1], [pts[i][0], pts[i][1], z1], [pts[i + 1][0], pts[i + 1][1], z1], col, e);
+    m.tri([pts[0][0], pts[0][1], z0], [pts[i + 1][0], pts[i + 1][1], z0], [pts[i][0], pts[i][1], z0], col, e);
+  }
+}
+/** Scale a polygon about a centre (window frame -> glow ring -> dark glass). */
+const inset = (pts, cx, cy, k) => pts.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
+
+/**
+ * R-144 Redline plasma rifle (weapon body 8), modelled after the author's concept drawing:
+ * long angular red hull, white side armour with two windows, black core, open triangular rear
+ * handle, raised sight, rectangular barrel and cyan energy cells.
+ *   lod 0: full model (first person, pickups, editor)   lod 1: simplified (other players)
+ *   part 0: everything   1: hull only   2: energy cells only (drawn separately so they can change colour)
+ */
+function redline(def, lod, part) {
+  const c = weaponColors(def), RED = c.main, RED2 = mul(c.main, 0.78), CY = c.glow, m = new MB(), s = m4();
+  trs(s, 0.13 * def.size, 0.07 * def.size, 0, 0, 0, 0, def.size);        // the hand holds the rear handle
+  m.at(s);
+  const hull = part !== 2, cells = part !== 1, B = (x0, y0, x1, y1, z, col, e) => m.box(x0, y0, -z, x1 - x0, y1 - y0, z * 2, col, e);
+  const both = (fn) => { fn(1); fn(-1); };
+  if (hull) {
+    prism(m, [[-0.17, 0], [-0.05, -0.02], [-0.03, 0.135], [-0.13, 0.135], [-0.185, 0.085]], -0.042, 0.042, RED);            // rear cap
+    prism(m, [[-0.13, 0.085], [0.6, 0.085], [0.625, 0.11], [0.585, 0.138], [-0.1, 0.138]], -0.04, 0.04, RED);               // top spine
+    prism(m, [[-0.1, 0.03], [-0.04, -0.036], [0.36, -0.036], [0.5, 0.03], [0.44, 0.086], [-0.03, 0.086]], -0.048, 0.048, WHITE);   // side armour
+    B(0.36, -0.036, 0.62, 0.086, 0.04, DARK);                                                                                // black core
+    prism(m, [[0.6, -0.062], [0.665, -0.04], [0.665, 0.1], [0.63, 0.132], [0.6, 0.132]], -0.045, 0.045, RED);               // nose
+    B(0.4, -0.062, 0.62, -0.036, 0.043, RED2);                                                                               // lower rail
+    // rectangular barrel: red top, dark underside, red end cap
+    B(0.665, 0.022, 0.8, 0.05, 0.026, RED); B(0.665, -0.03, 0.8, 0.0, 0.026, DARK); B(0.79, -0.034, 0.815, 0.054, 0.029, RED2);
+    // open triangular handle
+    prism(m, [[-0.262, -0.172], [-0.03, -0.172], [-0.042, -0.14], [-0.238, -0.14]], -0.024, 0.024, RED);              // long bottom bar
+    prism(m, [[-0.262, -0.172], [-0.238, -0.14], [-0.158, 0.008], [-0.19, 0.008]], -0.024, 0.024, RED2);              // slanted rear bar
+    prism(m, [[-0.03, -0.172], [0.012, -0.036], [-0.022, -0.03], [-0.066, -0.14]], -0.024, 0.024, RED2);              // front bar up to the armour
+    // raised sight
+    prism(m, [[-0.065, 0.138], [0.0, 0.138], [0.02, 0.192], [-0.03, 0.192]], -0.016, 0.016, RED);
+    B(-0.035, 0.192, 0.1, 0.216, 0.03, RED);
+    if (!lod) {
+      B(-0.085, 0.138, 0.045, 0.156, 0.03, DARK); B(0.02, 0.174, 0.09, 0.192, 0.024, DARK);
+      B(0.1, 0.138, 0.5, 0.158, 0.03, DARK);                                                                                 // top rail + ribs
+      for (let i = 0; i < 7; i++) B(0.12 + i * 0.054, 0.158, 0.146 + i * 0.054, 0.167, 0.03, GREY);
+      B(0.5, 0.138, 0.565, 0.166, 0.034, RED);
+      B(0.2, -0.058, 0.31, -0.036, 0.03, RED2);                                                                              // tag under the armour
+      both((k) => {
+        const z0 = k > 0 ? 0.048 : -0.053, z1 = z0 + 0.005;
+        prism(m, [[-0.15, 0.03], [-0.11, 0.03], [-0.13, 0.072]], k > 0 ? 0.042 : -0.046, k > 0 ? 0.046 : -0.042, WHITE);   // emblem
+        for (let i = 0; i < 3; i++) { const x = 0.355 + i * 0.03; prism(m, [[x, 0.0], [x + 0.012, 0.0], [x + 0.042, 0.06], [x + 0.03, 0.06]], z0, z1, RED); }   // three slashes
+      });
+    }
+  }
+  // the two side windows: red frame, glowing ring, dark glass
+  const HEX = [[0.015, 0.025], [0.04, -0.016], [0.16, -0.016], [0.185, 0.025], [0.16, 0.066], [0.04, 0.066]];
+  const REC = [[0.225, -0.004], [0.315, -0.004], [0.315, 0.062], [0.225, 0.062]];
+  both((k) => {
+    const z = (a, b) => (k > 0 ? [0.048 + a, 0.048 + b] : [-0.048 - b, -0.048 - a]);
+    for (const [P, cx, cy] of [[HEX, 0.1, 0.025], [REC, 0.27, 0.029]]) {
+      if (hull && !lod) prism(m, P, ...z(0, 0.006), RED);
+      if (cells) prism(m, inset(P, cx, cy, lod ? 0.9 : 0.8), ...z(0, lod ? 0.006 : 0.0075), CY, 1);
+      if (hull && !lod) prism(m, inset(P, cx, cy, 0.6), ...z(0, 0.009), DARK);
+    }
+  });
+  if (cells) {
+    B(0.675, 0.0, 0.79, 0.022, 0.027, CY, 1);                                                                                // barrel strip
+    B(0.815, -0.012, 0.82, 0.034, 0.014, CY, 1);                                                                             // muzzle emitter
+    B(0.2, 0.076, 0.44, 0.087, 0.0495, CY, 1);                                                                               // long strip under the spine
+    if (!lod) {
+      B(-0.15, 0.092, -0.085, 0.104, 0.0435, CY, 1);
+      for (let i = 0; i < 3; i++) B(0.5 + i * 0.032, 0.03, 0.524 + i * 0.032, 0.046, 0.0415, CY, 1);
+    }
+  }
   return m.data();
 }
 

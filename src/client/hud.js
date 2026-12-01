@@ -2,6 +2,7 @@
 // name tags, damage and sound direction indicators, scoreboard and the optional diagnostics panel.
 // Information is never carried by colour alone: enemies get a triangle, allies a circle.
 import { M, PK, PHASE, MOD_NAMES } from '../shared/defs.js';
+import { WEAPONS, MIN_CHARGE } from '../shared/weapons.js';
 import { project } from './gl.js';
 import { weaponColors } from './models.js';
 import { t } from './i18n.js';
@@ -125,6 +126,22 @@ export class Hud {
       if (c.shape === 2) { g.beginPath(); g.arc(cx, cy, gap + s * 0.6, 0, 7); g.lineWidth = th + 2; g.strokeStyle = 'rgba(0,0,0,.7)'; g.stroke(); g.lineWidth = th; g.strokeStyle = col; g.stroke(); }
       if (c.shape !== 0) rect(cx - th * 0.75, cy - th * 0.75, th * 1.5, th * 1.5);
     }
+    // heat gauge and charge ring (weapons that have them): shape, colour and words together
+    if (me.alive && def && (def.heat || game.chK > 0)) {
+      if (def.heat && (me.heat > 1 || me.oh)) {
+        const w = 120 * u, x = cx - w / 2, y = cy + 34 * u, k = Math.min(1, me.heat / 100);
+        const col = me.oh ? (Math.sin(now * 14) > 0 ? '#ff3b30' : '#ffb347') : k > 0.75 ? '#ff7a1a' : k > 0.45 ? '#ffd84a' : '#55e0ff';
+        this.bar(x, y, w, 9 * u, k, col);
+        g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x + w * 0.45, y - 2, 2, 9 * u + 4);            // "usable again" mark
+        this.text(me.oh ? '♨ ' + t('overheat') : '♨', me.oh ? cx : x - 14 * u, y + (me.oh ? 26 : 9) * u, me.oh ? 15 : 13, col, me.oh ? 'center' : 'left');
+      }
+      if (game.chK > 0) {
+        const k = game.chK, r = 26 * u;
+        g.lineWidth = 5 * u; g.strokeStyle = 'rgba(10,10,20,.55)'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+        g.strokeStyle = k >= 1 ? '#fff' : k >= MIN_CHARGE ? '#55e0ff' : '#8a93b8';
+        g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); g.stroke();
+      }
+    }
     if (game.hitT > 0) {
       const k = game.hitT / 0.22, r = (game.hitKill ? 22 : 14) * u * (1.3 - k * 0.3);
       g.strokeStyle = game.hitKill ? ECOL : game.hitHead ? '#ffd84a' : '#fff'; g.lineWidth = (game.hitKill ? 5 : 3) * u; g.globalAlpha = k;
@@ -176,7 +193,7 @@ export class Hud {
       this.text('▲ ' + game.ts[1], cx - 70 * u, top, 24, PAL[set.colorblind][game.myTeam === 1 ? 1 : 0], 'right');
       this.text(game.ts[2] + ' ●', cx + 70 * u, top, 24, PAL[set.colorblind][game.myTeam === 2 ? 1 : 0], 'left');
     } else if (mode === M.SURV) obj = `${t('wave')} ${game.wave}  ·  ♥ ${game.lives}  ·  ▲ ${game.mobsLeft + [...game.ents.values()].filter((e) => e.mob && e.flags & 1).length}`;
-    else if (mode === M.GG) obj = `${t('level')} ${my.ggl + 1} / ${Math.min(12, game.defs.length)}`;
+    else if (mode === M.GG) obj = `${t('level')} ${my.ggl + 1} / ${Math.min(WEAPONS.length, game.defs.length)}`;
     else if (mode === M.KOTH) { const o = game.hillOwner; obj = my.score + ' · ' + t(o === game.myId ? 'hill_you' : o === 254 ? 'hill_contest' : o === 255 ? 'hill_free' : 'hill_enemy'); }
     else if (!game.cfg.training) {
       let lead = null;

@@ -54,7 +54,7 @@ function botMatch(map, o = {}) {
       if (!p.alive) { tr.since = t + 1; tr.pts.length = 0; continue; }
       if (open) {
         if (p.x < w.x0 - 40 || p.x > w.x1 + 40 || p.z < w.z0 - 40 || p.z > w.z1 + 40 || p.y < w.killY - 1) assert.fail(`${map.name}: ${p.name} is far outside the world at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
-      } else if (p.x < w.x0 || p.x > w.x1 || p.z < w.z0 || p.z > w.z1 || p.y < w.y0 || p.y > w.y1 + 25) {
+      } else if (p.x < w.x0 - 40 || p.x > w.x1 + 40 || p.z < w.z0 - 40 || p.z > w.z1 + 40 || p.y < w.killY - 1 || p.y > w.y1 + 25) {   // blasted over the wall = ring out, then the kill plane
         assert.fail(`${map.name}: ${p.name} left the world bounds at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)} (tick ${t})`);
       }
       if (t % 20 === 0) {                                               // movement over a sliding 10 s window

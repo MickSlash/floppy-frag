@@ -108,6 +108,10 @@ export class Sound {
       case 'pick': T({ w: 3, f0: 660, f1: 660, d: 0.07, v: 0.3 }); T({ w: 3, f0: 990, f1: 990, d: 0.12, v: 0.3, t: 0.07 }); break;
       case 'weapon': T({ w: 1, f0: 330, f1: 330, d: 0.06, v: 0.25 }); T({ w: 1, f0: 440, f1: 440, d: 0.06, v: 0.25, t: 0.06 }); T({ w: 1, f0: 660, f1: 660, d: 0.14, v: 0.25, t: 0.12 }); break;
       case 'reload': T({ w: 4, f0: 500, f1: 300, d: 0.04, v: 0.3, bp: 1 }); T({ w: 4, f0: 250, f1: 600, d: 0.05, v: 0.35, bp: 1, t: 0.25 * k }); break;
+      case 'recharge': T({ w: 0, f0: 900, f1: 200, d: 0.25, v: 0.25 }); T({ w: 4, f0: 300, f1: 900, d: 0.18, v: 0.2, bp: 1, t: 0.2 }); T({ w: 0, f0: 220, f1: 1300, d: 0.3 * k, v: 0.3, t: Math.max(0.3, 0.75 * k) }); break;   // cell out, cell in, power up
+      case 'overheat': T({ w: 4, f0: 2000, f1: 500, d: 0.9, v: 0.5, bp: 1, q: 0.6 }); T({ w: 1, f0: 700, f1: 180, d: 0.3, v: 0.25 }); T({ w: 1, f0: 700, f1: 180, d: 0.3, v: 0.25, t: 0.32 }); break;
+      case 'cooled': T({ w: 0, f0: 600, f1: 1200, d: 0.12, v: 0.25 }); T({ w: 3, f0: 1500, f1: 1500, d: 0.1, v: 0.2, t: 0.1 }); break;
+      case 'inspect': T({ w: 4, f0: 400, f1: 1200, d: 0.12, v: 0.15, bp: 1 }); break;
       case 'empty': T({ w: 1, f0: 1200, f1: 1100, d: 0.025, v: 0.15 }); break;
       case 'switch': T({ w: 4, f0: 300, f1: 700, d: 0.05, v: 0.2, bp: 1 }); break;
       case 'bounce': T({ w: 3, f0: 700 * k, f1: 350 * k, d: 0.07, v: 0.22 }); break;

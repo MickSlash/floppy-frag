@@ -2,9 +2,9 @@
 
 export const TICK = 60;            // simulation ticks per second
 export const DT = 1 / TICK;
-export const PROTO = 3;            // protocol version (bump on wire changes)
+export const PROTO = 4;            // protocol version (bump on wire changes)
 export const MAX_PLAYERS = 16;
-export const MAX_WEAPONS = 24;     // per room: 12 built-in + up to 12 custom
+export const MAX_WEAPONS = 25;     // per room: 13 built-in + up to 12 custom
 
 /** Map item types. Item = [type, x, y, z, sx, sy, sz, rot, col, arg] (min corner + size, 0.5 m grid). */
 export const T = { BOX: 0, RAMP: 1, PAD: 2, TELE: 3, SPAWN: 4, PICK: 5, LIGHT: 6, HAZ: 7, HILL: 8, DOOR: 9, DECO: 10 };
@@ -45,7 +45,7 @@ export const E = {
   HIT: 2,       // victim, attacker, dmg, flags(1=head,2=kill,4=armor), x,y,z
   KILL: 3,      // killer, victim, weapon, medals(u16)
   BOOM: 4,      // x,y,z, radius, weapon
-  PSPAWN: 5,    // id, owner, weapon, mode, pos, vel
+  PSPAWN: 5,    // id, owner, weapon, mode, pos, vel, charge (0..1)
   PEND: 6,      // id, x,y,z, how(0 fizzle,1 boom)
   PBOUNCE: 7,   // id, pos, vel
   PICK: 8,      // player, pickIndex, kind
@@ -58,6 +58,7 @@ export const E = {
   SAY: 15,      // code, a, b  (announcements)
   END: 16,      // winner id / team
   CONE: 17,     // player, weapon, mode
+  VENT: 18,     // player (weapon overheated)
 };
 
 /** Kill medals bitmask. */

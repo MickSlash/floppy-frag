@@ -9,7 +9,7 @@ export const K = { HIT: 0, PROJ: 1, BEAM: 2, CONE: 3, ZOOM: 4 };
 export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16 };
 /** Projectile looks. */
 export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7 };
-export const BODIES = 8, PARTS = 12, FXS = 8;
+export const BODIES = 9, PARTS = 12, FXS = 8;
 
 // Per-mode numeric fields: [key, min, max, wire scale, default]. Wire value = round(v * scale) in one byte.
 const MF = [
@@ -20,6 +20,8 @@ const MF = [
   ['psz', 0.1, 4, 20, 0.3], ['head', 1, 4, 10, 1.5], ['rec', 0, 10, 10, 1], ['fx', 0, FXS - 1, 1, 0],
   // procedural sound: waveform, start/end pitch (x10 Hz), duration, noise mix
   ['sw', 0, 4, 1, 1], ['sf0', 3, 250, 1, 60], ['sf1', 1, 250, 1, 10], ['sd', 0.03, 1.5, 100, 0.15], ['sn', 0, 1, 100, 0.3],
+  // hold-to-charge time in seconds (0 = fires at once); a charged shot scales damage, blast and size with the charge
+  ['chg', 0, 3, 10, 0],
 ];
 
 function mode(o) {
@@ -33,16 +35,18 @@ function sanMode(o, alt, mag) {
   for (const [k, lo, hi, sc, d] of MF) {
     let v = Number(o[k]);
     if (!Number.isFinite(v)) v = d;
-    m[k] = Math.round(clamp(v, lo, hi) * sc) / sc;   // snap to wire precision so codes round-trip exactly
+    m[k] = Math.round(clamp(v, lo, hi) * sc) / sc + 0;   // snap to wire precision so codes round-trip exactly
   }
   if (m.k === K.ZOOM && !alt) m.k = K.HIT;
+  if (m.k === K.ZOOM) m.chg = 0;
   m.cost = Math.min(m.cost, mag);                  // a shot cannot cost more than the magazine (clamp BEFORE the budget, which divides by cost)
   if (m.knock < 0 && m.k !== K.PROJ && m.k !== K.CONE) m.knock = 0;
   // Power budget: keeps custom weapons absurd but playable (no instant-kill machine guns).
   if (m.k !== K.ZOOM) {
     if (m.k === K.CONE) m.rad = 0;                              // shove blasts never explode
     const boom = 1 + m.rad / 3;                                 // explosions count for every kind that can cause them
-    const power = m.dmg * m.n * m.rate * boom / m.cost * (m.k === K.BEAM ? 1.6 : 1);
+    const rate = m.chg ? Math.min(m.rate, 1 / m.chg) : m.rate;   // a charged mode cannot fire faster than it charges
+    const power = m.dmg * m.n * rate * boom / m.cost * (m.k === K.BEAM ? 1.6 : 1);
     if (power > 420.0001) m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
   }
   return m;
@@ -63,15 +67,19 @@ export function sanitizeWeapon(o) {
     mag,
     res: Math.round(num(o.res, 0, 999, 60)),     // 0 = unlimited reserve
     reload: Math.round(num(o.reload, 0.2, 6, 1.5) * 10) / 10,
+    // heat: percent of the gauge added per ammo unit fired (0 = the weapon never overheats); cool: percent per second
+    heat: Math.round(num(o.heat, 0, 50, 0) * 2) / 2,
+    cool: Math.round(num(o.cool, 5, 100, 40)),
     modes: [m0, m1],
   };
 }
 
-const VER = 1;
+const VER = 2;                                    // version 1 (no charge / heat) is still accepted
 export function encodeWeapon(d) {
   d = sanitizeWeapon(d);
   const w = new Writer(96);
   w.u8(VER).str(d.name).u16(d.hue).u8(d.body).u8(Math.round(d.size * 20)).u16(d.parts).u8(d.mag).u16(d.res).u8(Math.round(d.reload * 10));
+  w.u8(Math.round(d.heat * 2)).u8(d.cool);
   w.u8(d.modes[1] ? 2 : 1);
   for (const m of d.modes) if (m) for (const [k, , , sc] of MF) w.u8(Math.round(m[k] * sc));
   return w.out();
@@ -79,13 +87,15 @@ export function encodeWeapon(d) {
 /** Decode + sanitize. Throws on truncated or unknown-version data. */
 export function decodeWeapon(u8) {
   const r = new Reader(u8);
-  if (r.u8() !== VER) throw new Error('bad weapon version');
+  const ver = r.u8();
+  if (ver !== 1 && ver !== VER) throw new Error('bad weapon version');
   const d = { name: r.str(), hue: r.u16(), body: r.u8(), size: r.u8() / 20, parts: r.u16(), mag: r.u8(), res: r.u16(), reload: r.u8() / 10, modes: [] };
+  if (ver > 1) { d.heat = r.u8() / 2; d.cool = r.u8(); }
   const n = r.u8();
   if (n < 1 || n > 2) throw new Error('bad mode count');
   for (let i = 0; i < n; i++) {
     const m = {};
-    for (const [k, , , sc] of MF) m[k] = (k === 'knock' ? r.i8() : r.u8()) / sc;
+    for (const [k, , , sc] of MF) if (ver > 1 || k !== 'chg') m[k] = (k === 'knock' ? r.i8() : r.u8()) / sc;
     d.modes.push(m);
   }
   return sanitizeWeapon(d);
@@ -97,8 +107,8 @@ export function weaponFromCode(s) {
   return decodeWeapon(b64dec(s.slice(1)));
 }
 
-const W = (name, hue, body, size, parts, mag, res, reload, a, b) =>
-  sanitizeWeapon({ name, hue, body, size, parts, mag, res, reload, modes: [mode(a), b ? mode(b) : null] });
+const W = (name, hue, body, size, parts, mag, res, reload, a, b, extra) =>
+  sanitizeWeapon({ name, hue, body, size, parts, mag, res, reload, modes: [mode(a), b ? mode(b) : null], ...extra });
 const ZOOM = { k: K.ZOOM };
 
 /** The twelve stock weapons. Index order is also the Gun Game ladder (reversed: strongest first). */
@@ -148,8 +158,14 @@ export const WEAPONS = [
   W('Quackzooka', 48, 5, 1.2, 0xa20, 3, 12, 2.3,
     { k: 1, dmg: 80, rate: 0.9, spd: 16, grav: 0.8, bnc: 4, life: 3.5, rad: 4, knock: 11, flags: F.HOMING | F.NOIMPACT, ps: 3, psz: 0.4, rec: 2, auto: 0, sw: 1, sf0: 55, sf1: 28, sd: 0.2, sn: 0.25, fx: 5 },
     { k: 1, dmg: 18, n: 5, rate: 0.6, spread: 10, spd: 20, grav: 0.8, bnc: 3, life: 2.5, rad: 1.8, knock: 4, flags: F.HOMING | F.NOIMPACT, ps: 3, psz: 0.2, rec: 2, auto: 0, sw: 1, sf0: 90, sf1: 50, sd: 0.15, sn: 0.25, fx: 5 }),
+  // 12 R-144 Redline: easy, accurate plasma rifle that overheats when held down; alt is a hold-to-charge
+  //    "Redline Overcharge" ball with splash and knockback. Burst, let it breathe, or dump heat into one big shot.
+  W('R-144 Redline', 355, 8, 1, 0, 30, 150, 1.8,
+    { k: 1, dmg: 18, rate: 8, spread: 1.1, spd: 62, life: 3, ps: 4, psz: 0.2, rec: 0.5, sw: 2, sf0: 150, sf1: 34, sd: 0.11, sn: 0.12, fx: 4 },
+    { k: 1, dmg: 75, rate: 1.2, spd: 36, life: 4, rad: 3.6, knock: 13, cost: 6, chg: 1.1, ps: 4, psz: 0.65, rec: 4.5, auto: 0, sw: 0, sf0: 24, sf1: 110, sd: 0.5, sn: 0.15, fx: 4 },
+    { heat: 5, cool: 40 }),
 ];
-export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11 };
+export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12 };
 
 const SYL = ['Zap', 'Bonk', 'Fizz', 'Wob', 'Plop', 'Zing', 'Mega', 'Snug', 'Blorp', 'Hyper', 'Tiny', 'Disco', 'Turbo', 'Soggy', 'Kazoo'];
 const NOUN = ['inator', ' Blaster', ' Flinger', ' Noodle', ' Tickler', ' Popper', ' Whacker', ' Tooter', ' 3000', ' Spitter', ' Yeeter'];
@@ -188,6 +204,8 @@ export function randomWeapon(seed) {
 /** Fresh weapon state for a player. */
 export function initWeapons(p) {
   p.wi = 0; p.cd = 0; p.rl = 0; p.sw = 0; p.fh = 0; p.zoom = 0; p.own = 0;
+  p.heat = 0; p.oh = 0; p.hcd = 0;      // heat gauge 0-100, overheated flag, delay before cooling starts
+  p.ch = 0; p.chm = 0;                  // seconds of charge held so far, and for which mode
   p.mag = new Uint8Array(MAX_WEAPONS); p.res = new Uint16Array(MAX_WEAPONS);
 }
 
@@ -202,9 +220,17 @@ export function giveWeapon(p, defs, i, full) {
   return true;
 }
 
+/** Charge needed before a charged shot may be released (fraction of the full charge time). */
+export const MIN_CHARGE = 0.25;
+/** A full charge is released automatically after being held this many extra seconds. */
+export const HOLD_CHARGE = 0.8;
+/** An overheated weapon works again once the gauge has fallen to this value. */
+export const HEAT_OK = 45;
+
 /**
- * One tick of weapon handling (switching, reloading, firing). Shared by server and client prediction;
- * `fire(modeIndex)` is called when a shot actually leaves the barrel, `fire(-1)` when a reload starts.
+ * One tick of weapon handling (switching, reloading, charging, heat, firing). Shared by server and
+ * client prediction. Callback: fire(mode, charge 0..1) when a shot leaves the barrel,
+ * fire(-1) reload started, fire(-2) weapon overheated, fire(-3) weapon cooled down and usable again.
  * inf: unlimited reserve ammo (instagib, training, sandbox).
  */
 export function wepStep(p, cmd, dt, defs, fire, inf) {
@@ -212,10 +238,17 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
   if (p.sw > 0) p.sw -= dt;
   const want = cmd.w;
   if (want !== 255 && want !== p.wi && want < defs.length && (p.own >>> want) & 1) {
-    p.wi = want; p.sw = 0.22; p.rl = 0; p.zoom = 0;
+    p.wi = want; p.sw = 0.22; p.rl = 0; p.zoom = 0; p.ch = 0;
   }
   const i = p.wi, d = defs[i];
   if (!d) return;
+  // heat: cools after a short pause without firing, faster while locked out; the gauge belongs to the
+  // player, so swapping weapons does not reset it
+  if (p.heat > 0 || p.oh) {
+    if (p.hcd > 0) p.hcd -= dt;
+    else p.heat = Math.max(0, p.heat - (d.heat ? d.cool : 40) * (p.oh ? 1.5 : 1) * dt);
+    if (p.oh && p.heat <= HEAT_OK) { p.oh = 0; fire(-3); }
+  }
   const unlimited = inf || !d.res;
   if (p.rl > 0) {
     p.rl -= dt;
@@ -225,7 +258,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
       if (!unlimited) p.res[i] -= take;
       p.rl = 0;
     }
-  } else if ((cmd.b & B.RELOAD || p.mag[i] < d.modes[0].cost) && p.mag[i] < d.mag && (unlimited || p.res[i] > 0) && p.sw <= 0) {
+  } else if ((cmd.b & B.RELOAD || p.mag[i] < d.modes[0].cost) && p.mag[i] < d.mag && (unlimited || p.res[i] > 0) && p.sw <= 0 && p.ch <= 0) {
     p.rl = d.reload;
     fire(-1);
   }
@@ -234,15 +267,40 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
   let mi = -1;
   if (cmd.b & B.FIRE) mi = 0;
   else if (cmd.b & B.ALT && alt && alt.k !== K.ZOOM) mi = 1;
-  if (mi >= 0 && p.cd <= 0 && p.sw <= 0 && p.rl <= 0) {
-    const m = d.modes[mi];
-    if ((m.auto || !((p.fh >> mi) & 1)) && p.mag[i] >= m.cost) {
-      p.mag[i] -= m.cost;
-      p.cd = 1 / m.rate;
-      fire(mi);
+  const ready = p.cd <= 0 && p.sw <= 0 && p.rl <= 0 && !(p.oh && d.heat);
+  const shoot = (m, mode, k) => {
+    p.mag[i] -= m.cost;
+    p.cd = 1 / m.rate;
+    if (d.heat) {
+      p.heat += d.heat * m.cost * (m.chg ? 0.5 + 0.5 * k : 1);
+      p.hcd = 0.35;
     }
+    fire(mode, k);
+    if (d.heat && p.heat >= 100) { p.heat = 100; p.oh = 1; p.hcd = 0.4; fire(-2); }
+  };
+  // fh bit 4: "charge lock" - after an automatic release the button must be let go before charging again
+  let lock = p.fh & 4;
+  if (!(cmd.b & (B.FIRE | B.ALT))) lock = 0;
+  if (p.ch > 0) {
+    // a charge is in progress: keep holding to build it up, let go to fire
+    const m = d.modes[p.chm], held = cmd.b & (p.chm ? B.ALT : B.FIRE);
+    if (!ready || !m || !m.chg) p.ch = 0;
+    else if (held && p.ch < m.chg + HOLD_CHARGE) p.ch += dt;
+    else {
+      const k = Math.min(1, p.ch / m.chg);
+      p.ch = 0;
+      if (held) lock = 4;
+      if (k >= MIN_CHARGE && p.mag[i] >= m.cost) shoot(m, p.chm, k);
+    }
+  } else if (mi >= 0 && ready) {
+    const m = d.modes[mi];
+    if (m.chg > 0) {
+      // charging starts as soon as the weapon is ready, even if the button was already down
+      // (pressed during the cooldown of the previous shot): no need to press again
+      if (!lock && p.mag[i] >= m.cost) { p.ch = dt; p.chm = mi; }
+    } else if ((m.auto || !((p.fh >> mi) & 1)) && p.mag[i] >= m.cost) shoot(m, mi, 1);
   }
-  p.fh = (cmd.b & B.FIRE ? 1 : 0) | (cmd.b & B.ALT ? 2 : 0);
+  p.fh = (cmd.b & B.FIRE ? 1 : 0) | (cmd.b & B.ALT ? 2 : 0) | lock;
 }
 
 /** Rough usefulness of a weapon at a given distance: lets bots handle custom weapons they never saw. */

@@ -17,7 +17,7 @@ const FIELDS = [
   ['spread', 'w_spread', 0, 25, 0.1, ALL], ['rec', 'w_rec', 0, 10, 0.1, ALL], ['spd', 'w_spd', 2, 250, 1, PROJ | CONE],
   ['grav', 'w_grav', 0, 3, 0.05, PROJ], ['bnc', 'w_bnc', 0, 10, 1, PROJ], ['life', 'w_life', 0.2, 20, 0.1, PROJ],
   ['rad', 'w_rad', 0, 10, 0.1, HIT | PROJ], ['knock', 'w_knock', -30, 30, 0.5, ALL], ['self', 'w_self', 0, 30, 0.5, ALL],
-  ['cost', 'w_cost', 1, 20, 1, ALL], ['head', 'w_head', 1, 4, 0.1, HIT | BEAM],
+  ['cost', 'w_cost', 1, 20, 1, ALL], ['head', 'w_head', 1, 4, 0.1, HIT | BEAM], ['chg', 'w_chg', 0, 3, 0.1, ALL],
 ];
 // Values given to fields that the chosen type ignores, so nothing invisible keeps acting.
 const NEUTRAL = { n: 1, grav: 0, bnc: 0, rad: 0, head: 1.5 };
@@ -322,7 +322,7 @@ export class WeaponEditor {
         this.lab('w_shape'), this.pick('body', Array.from({ length: BODIES }, (x, i) => t('we_body' + i))),
         this.num('size', 'w_sizeW', 0.5, 1.8, 0.05),
         this.lab('w_parts'), this.bits('parts', Array.from({ length: PARTS }, (x, i) => [1 << i, t('we_part' + i)]))),
-      this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s')),
+      this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s'), this.num('heat', 'w_heat', 0, 50, 0.5, ' %'), this.num('cool', 'w_cool', 5, 100, 1, ' %/s')),
       this.modeSec(0), this.modeSec(1),
       this.sec('e_code',
         code, h('div.chips', bt('e_copy', () => {
