@@ -170,7 +170,7 @@ export class Hud {
 
     // ---- top: clock and objective
     const mode = game.cfg.mode, top = (touch ? 78 : 40) * u;
-    if (game.cfg.time) { const s = game.time; this.text(`${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`, cx, top, 26, s <= 10 && game.phase === PHASE.PLAY ? '#ff5a4d' : '#fff', 'center'); }
+    if (game.time > 0 && !game.cfg.training) { const s = game.time; this.text(`${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`, cx, top, 26, s <= 10 && game.phase === PHASE.PLAY ? '#ff5a4d' : '#fff', 'center'); }
     let obj = '';
     if (mode === M.TDM) {
       this.text('▲ ' + game.ts[1], cx - 70 * u, top, 24, PAL[set.colorblind][game.myTeam === 1 ? 1 : 0], 'right');

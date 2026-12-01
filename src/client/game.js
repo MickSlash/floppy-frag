@@ -672,7 +672,7 @@ export class Game {
       const f = 0.5 - this.vmKick * 0.06 - this.zoomK * 0.1, rgt = 0.23 + bx - this.zoomK * 0.2, up = -0.2 - by - rl * 0.22 - sw * 0.3 - this.dip * 0.5;
       const A = cam.fwd, Rv = cam.right, U = cam.up;
       const x = E3[0] + A[0] * f + Rv[0] * rgt + U[0] * up, y = E3[1] + A[1] * f + Rv[1] * rgt + U[1] * up, z = E3[2] + A[2] * f + Rv[2] * rgt + U[2] * up;
-      const s = Math.min(0.72, 0.3 / muzzleOf(def) + 0.2);
+      const s = Math.min(0.62, 0.3 / muzzleOf(def) + 0.2);
       trs(M0, x, y, z, yaw - 0.06, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8, rl * 0.6, s);
       R.draw(this.wmesh(me.wi), M0, me.prot > 0 ? [1, 1, 1, 0.15] : null);
       if (this.flash > 0 && set.flash) {

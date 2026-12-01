@@ -248,14 +248,14 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
 /** Rough usefulness of a weapon at a given distance: lets bots handle custom weapons they never saw. */
 export function weaponScore(d, dist) {
   const m = d.modes[0];
-  let s = m.dmg * m.n * m.rate;
+  let s = m.dmg * m.n * m.rate + 0.6 * m.dmg * m.n;            // sustained damage plus burst
   if (m.k === K.CONE) return dist < m.spd ? 60 : 1;
   if (m.k === K.PROJ) {
     s *= clamp(1.6 - dist / (m.spd * 0.9), 0.25, 1.2);           // slow projectiles are bad at range
     if (m.rad > 1) s *= dist < m.rad * 0.8 ? 0.15 : 1.25;        // don't blow yourself up
     if (m.grav) s *= dist > 25 ? 0.4 : 1;
   } else {
-    s *= clamp(1.4 - (m.spread * m.n > 1 ? m.spread : m.spread * 0.6) * dist / 40, 0.15, 1.3);
+    s *= clamp(1.5 - m.spread * dist / (m.n > 1 ? 90 : 55), 0.15, 1.3);
     if (m.rate < 1.2 && dist < 6) s *= 0.6;                      // slow hitscan is awkward up close
   }
   return s;

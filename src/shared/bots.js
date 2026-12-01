@@ -12,15 +12,15 @@ export const SKILL_NAMES = ['beginner', 'easy', 'normal', 'hard', 'nightmare'];
 
 // Skill tables, indexed 0..4 (Beginner..Nightmare) and interpolated for adaptive difficulty.
 const TAB = {
-  react: [0.95, 0.6, 0.38, 0.24, 0.14],     // seconds before reacting to a new target
-  err: [0.17, 0.1, 0.06, 0.034, 0.018],     // aim wobble (radians)
+  react: [1.1, 0.75, 0.5, 0.3, 0.16],     // seconds before reacting to a new target
+  err: [0.2, 0.13, 0.085, 0.045, 0.02],     // aim wobble (radians)
   turn: [2.2, 3.6, 5.5, 8, 12],             // max turn rate (rad/s)
   spread: [5, 3, 1.5, 0.6, 0],              // extra weapon spread (degrees)
-  dmg: [0.45, 0.65, 0.85, 1, 1],            // damage dealt to humans
+  dmg: [0.3, 0.42, 0.55, 0.75, 1],          // damage dealt (bots hit softer than people)
   fov: [0.5, 0.34, 0.17, 0, -0.2],          // cos of half field of view
   mem: [1, 2, 3, 4, 5],                     // seconds a lost target is remembered
   dodge: [0, 0.3, 0.6, 0.85, 1],            // how much it strafes in a fight
-  hold: [0.5, 0.3, 0.12, 0.04, 0],          // pause between bursts
+  hold: [0.7, 0.45, 0.25, 0.1, 0],          // pause between bursts
 };
 const tab = (k, s) => { const i = Math.min(3, Math.floor(s)); return lerp(TAB[k][i], TAB[k][i + 1], s - i); };
 
@@ -28,7 +28,7 @@ export function newBrain(pers, skill, rnd) {
   return {
     pers: pers | 0, skill, rnd, path: null, pi: 0, goalT: 0, goalKind: 0, tgt: -1, vis: false, seenT: 0, sx: 0, sy: 0, sz: 0,
     react: 0, errY: 0, errP: 0, errT: 0, tErrY: 0, tErrP: 0, strafe: 1, strafeT: 0, think: rnd() * 0.2, stuckT: 0, lx: 0, lz: 0,
-    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
+    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 24 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
     cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 },
   };
 }
@@ -111,7 +111,7 @@ function decide(sim, p, b) {
       if (!((p.own >>> i) & 1)) continue;
       const d = sim.defs[i];
       if (p.mag[i] < d.modes[0].cost && d.res && !p.res[i] && !sim.inf) continue;
-      let sc = weaponScore(d, tgt ? dist : 15) * (0.8 + rnd() * 0.4);
+      let sc = weaponScore(d, tgt ? dist : 15) * b.taste[i];      // every bot has favourite toys
       if (b.pers === PERS.SNIPER && d.modes[0].spread < 1 && d.modes[0].k !== K.PROJ) sc *= 1.6;
       if (b.pers === PERS.CHAOTIC) sc *= 0.4 + rnd() * 1.6 + (d.modes[0].rad ? 0.5 : 0);
       if (sc > bs) { bs = sc; bw = i; }
@@ -147,6 +147,13 @@ function decide(sim, p, b) {
     const inside = p.x > h.x0 && p.x < h.x1 && p.z > h.z0 && p.z < h.z1 && Math.abs(p.y - h.cy) < 2.5;
     if (!inside) { if (plan(sim, p, b, h.cx + (rnd() - 0.5) * 3, h.cy, h.cz + (rnd() - 0.5) * 3, 3, 5)) return; }
     else if (!tgt) { b.path = null; b.goalT = 1; b.goalKind = 3; return; }
+  }
+  // grab something useful that is close by, even in the middle of a fight
+  let owned = 0;
+  for (let i = 0; i < 24; i++) owned += (p.own >>> i) & 1;
+  if (!p.mob && b.goalKind !== 2 && (owned < 3 || rnd() < 0.3)) {
+    const k = nearestPickup(sim, p, (kind) => (kind >= PK.WEAPON ? !((p.own >>> (kind - PK.WEAPON)) & 1) && sim.mode !== M.GG && sim.mode !== M.INSTA && !(sim.mods & 36) : kind === PK.ARMOR ? p.armor < 50 : kind === PK.MEGA));
+    if (k && Math.hypot(k.x - p.x, k.z - p.z) < (owned < 3 ? 26 : 12) && plan(sim, p, b, k.x, k.y, k.z, 2, 5)) return;
   }
   if (tgt) {
     const pref = b.pers === PERS.AGGRO || p.mob ? 3 : b.pers === PERS.SNIPER ? 24 : b.pers === PERS.COWARD ? 16 : 9;

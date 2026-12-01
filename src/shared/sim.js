@@ -10,7 +10,7 @@ import { botThink, newBrain } from './bots.js';
 const BOT_NAMES = ['Byte', 'Nybble', 'Sector', 'Floppo', 'Bootsy', 'Clicky', 'Parity', 'Kilo', 'Format', 'Readme', 'Autoexec', 'Himem', 'Turbo', 'Chkdsk', 'Defrag', 'Abort'];
 const HIST = 64;
 /** Per-mode defaults: [time limit s, score limit]. */
-const RULES = [[300, 20], [360, 35], [480, 0], [240, 20], [300, 60], [0, 0], [300, 20], [0, 0]];
+const RULES = [[300, 25], [360, 40], [480, 0], [240, 25], [300, 60], [0, 0], [300, 25], [0, 0]];
 const RESPAWN = [15, 30, 25, 12];            // pickup respawn seconds by kind (hp, mega, armor, ammo)
 
 export class Sim {
@@ -396,7 +396,7 @@ export class Sim {
 
   damage(q, amt, by, wi, flags, x, y, z, dist = 0, pr = null) {
     if (!q.alive || q.prot > 0 || this.phase !== PHASE.PLAY) return;
-    if (by && by.bot && !q.bot) amt *= by.bot.dmgScale;          // beginner bots hit softer
+    if (by && by.bot && by !== q) amt *= by.bot.dmgScale;        // bots hit softer than people, by skill
     if (this.mode === M.INSTA && by && by !== q) amt = 1000;
     if (this.cfg.training && !q.bot) amt = 0;
     let absorbed = 0;
