@@ -69,6 +69,12 @@ export class Hud {
       g.globalAlpha = 1;
     }
 
+    if (game.marker && project(cam, game.marker.x, game.marker.y + 1.6 + Math.sin(now * 4) * 0.2, game.marker.z, P)) {
+      const x = P[0] * W, y = P[1] * H, r = 16 * u;
+      g.fillStyle = '#ffd84a'; g.strokeStyle = '#111'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(x, y + r); g.lineTo(x - r, y - r * 0.4); g.lineTo(x + r, y - r * 0.4); g.closePath(); g.fill(); g.stroke();
+    }
+
     // ---- screen effects: damage, low health, spawn shield, zoom scope
     const edge = (col, a) => {
       if (a <= 0) return;
