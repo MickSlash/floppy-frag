@@ -8,7 +8,7 @@ on:
     paths: ['ios/**', '.github/workflows/ios.yml']
 jobs:
   ipa:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +19,7 @@ jobs:
       - name: Assemble the app
         run: |
           set -euo pipefail
+          xcodebuild -version
           APP=Payload/FloppyFrag.app
           mkdir -p "$APP"
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 -fobjc-arc -fmodules -Os \
