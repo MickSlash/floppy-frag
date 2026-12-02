@@ -39,6 +39,19 @@ html = html.replace('__BUILD_SIZE__', String(Buffer.byteLength(html)).padEnd(14)
 writeFileSync(join(dist, 'index.html'), html);
 const clientSize = statSync(join(dist, 'index.html')).size;
 
+// iPad app variant (not on the floppy): same game compiled down to the syntax of iOS 12 WebKit, with the
+// compatibility layer in front of it and the public server as the default address.
+{
+  const old = await build({
+    entryPoints: [join(root, 'src/client/main.js')], bundle: true, minify: true, format: 'iife', target: 'es2018',
+    write: false, legalComments: 'none', charset: 'utf8', plugins: [glsl],
+  });
+  const shim = (await build({ entryPoints: [join(root, 'ios/legacy.js')], minify: true, target: 'es2018', write: false, legalComments: 'none' })).outputFiles[0].text;
+  const pre = `window.FF_SERVER=${JSON.stringify(process.env.FF_SERVER || 'https://floppy-frag.onrender.com')};` + shim;
+  const esc = (t) => t.replace(/<\/script/g, '<\\/script');
+  writeFileSync(join(dist, 'ios.html'), html.replace('<script>' + js, () => '<script>' + esc(pre) + '</script><script>' + esc(old.outputFiles[0].text)));
+}
+
 const server = await build({
   entryPoints: [join(root, 'src/server/server.js')], bundle: true, minify: true, format: 'cjs', platform: 'node', target: 'node20',   // CommonJS: runs as a bare .js file (floppy, Docker) on Node 20+
   outfile: join(dist, 'server.js'), legalComments: 'none', metafile: true,

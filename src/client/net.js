@@ -16,7 +16,7 @@ export class Net {
 
   /** ws(s):// URL of the server: same origin when served over http(s), otherwise the saved address. */
   url() {
-    let s = (this.app.set.server || '').trim();
+    let s = (this.app.set.server || window.FF_SERVER || '').trim();   // FF_SERVER: default set by an app wrapper
     if (!s && location.protocol.startsWith('http')) s = location.host;
     if (!s) return '';
     if (!/^wss?:\/\//.test(s)) s = (location.protocol === 'https:' || /^https:/.test(s) ? 'wss://' : 'ws://') + s.replace(/^https?:\/\//, '');

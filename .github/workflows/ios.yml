@@ -1,0 +1,42 @@
+# Builds the iPad / iPhone app (iOS 12+, arm64) on a macOS runner and publishes FloppyFrag.ipa as an
+# artifact. The app is ad-hoc signed only: install it with a sideloading tool that re-signs it with
+# your Apple ID (Sideloadly, AltStore) or on a jailbroken device.
+name: iOS app
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+jobs:
+  ipa:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build the game
+        run: npm ci && npm run build
+      - name: Assemble the app
+        run: |
+          set -euo pipefail
+          APP=Payload/FloppyFrag.app
+          mkdir -p "$APP"
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 -fobjc-arc -fmodules -Os \
+            -framework UIKit -framework WebKit -framework Foundation ios/main.m -o "$APP/FloppyFrag"
+          xcrun ibtool --compile "$APP/Launch.storyboardc" ios/Launch.storyboard \
+            --target-device ipad --target-device iphone --minimum-deployment-target 12.0 --errors --warnings
+          cp ios/Info.plist "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          printf 'APPL????' > "$APP/PkgInfo"
+          cp dist/ios.html "$APP/index.html"
+          node tools/mkicon.mjs "$APP"
+          codesign --force --sign - --timestamp=none "$APP"
+          xcrun vtool -show-build "$APP/FloppyFrag" | grep -E "platform|minos|sdk"
+          lipo -archs "$APP/FloppyFrag"
+          zip -qry FloppyFrag.ipa Payload
+          ls -l FloppyFrag.ipa "$APP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloppyFrag-ipa
+          path: FloppyFrag.ipa
+          if-no-files-found: error
