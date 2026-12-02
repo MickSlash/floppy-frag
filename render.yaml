@@ -1,0 +1,14 @@
+# Render blueprint: one free web service that builds the game and runs the server
+# (which also serves the client). Render terminates HTTPS/WSS and passes the port in $PORT.
+services:
+  - type: web
+    name: floppy-frag
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: node dist/server.js --trust-proxy
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
