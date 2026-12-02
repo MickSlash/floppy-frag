@@ -2,10 +2,10 @@
 
 **Uno sparatutto arena 3D multigiocatore completo che sta in un floppy disk da 1,44 MB.**
 
-Engine 3D, fisica, 12 armi, 6 mappe, 8 modalità, bot, multiplayer con server autoritativo, editor
-di mappe, editor di armi, tutorial, audio e musica: tutto in **un solo file HTML di circa 230 KB**,
-cioè circa il 15% di un floppy. Nessuna texture, nessun file audio, nessuna libreria, nessun CDN:
-ogni cosa è generata dal codice. Sul floppy c'è posto anche per il server (circa 76 KB).
+Engine 3D, fisica, 14 armi, 6 mappe, 8 modalità, bot, multiplayer con server autoritativo, editor
+di mappe, editor di armi, tutorial, audio e musica: tutto in **un solo file HTML di circa 246 KB**,
+cioè meno del 17% di un floppy. Nessuna texture, nessun file audio, nessuna libreria, nessun CDN:
+ogni cosa è generata dal codice. Sul floppy c'è posto anche per il server (circa 81 KB).
 
 ![Gameplay](docs/img/gameplay.gif)
 
@@ -14,6 +14,7 @@ ogni cosa è generata dal codice. Sul floppy c'è posto anche per il server (cir
 | ![Menu](docs/img/menu.png) | ![Floppy Arena](docs/img/map-floppy-arena.png) |
 | ![Neon Factory](docs/img/map-neon-factory.png) | ![Sky Islands](docs/img/map-sky-islands.png) |
 | ![Editor mappe](docs/img/map-editor.png) | ![Editor armi](docs/img/weapon-editor.png) |
+| ![R-144 Redline](docs/img/redline.gif) | ![ARC-X Emerald Storm](docs/img/arcx.gif) |
 
 ## Giocare subito
 
@@ -39,7 +40,10 @@ Node.js 20 o superiore; il server non ha dipendenze. Per pubblicarlo su Internet
   Sopravvivenza cooperativa a ondate, Modalità Festa (regole a sorpresa che ruotano), Sandbox.
 - **Armi:** Blipper, Rattler, Buzzbee, Confetti Cannon, Longshot, Fizz Rocket, Lobber, Zapline,
   Goo Blaster, Yoink (cannone gravitazionale), Pinball (colpi che rimbalzano), Quackzooka
-  (anatre esplosive). Ognuna ha fuoco principale e speciale, un suo suono e un suo ruolo.
+  (anatre esplosive), più due armi nate da disegni originali: **R-144 Redline** (fucile al plasma
+  con colpo caricato e surriscaldamento) e **ARC-X Emerald Storm** (balestra elettrica con fulmini
+  a catena, vortice e Carica Perfetta). Ognuna ha fuoco principale e speciale, un suo suono e un
+  suo ruolo. Vedi [docs/WEAPONS.md](docs/WEAPONS.md).
 - **Mappe:** Floppy Arena, Neon Factory, Sky Islands, Tiny Town, Retro Lab, Gravity Pit, più un
   generatore procedurale di arene ("Genera Arena") con controllo automatico di raggiungibilità.
 - **Bot:** 5 difficoltà (Principiante → Incubo), 6 personalità, difficoltà adattiva; vedono solo
@@ -68,10 +72,10 @@ Node.js 20 o superiore; il server non ha dipendenze. Per pubblicarlo su Internet
 |---|---|---|---|
 | Muovi | W A S D | levetta sinistra | levetta sinistra |
 | Guarda | mouse | trascina a destra | levetta destra |
-| Spara / speciale | clic sinistro / destro | SPARA / ALT | RT / LT |
+| Spara / speciale (tieni premuto per caricare) | clic sinistro / destro | SPARA / ALT | RT / LT |
 | Salta, corri, abbassati | Spazio, Shift, C | SALTA, levetta a fondo, ▼ | A, L3, B |
 | Ricarica, cambia arma | R, 1-9 / rotella / Q | ↻, ⇄ | X, LB / RB |
-| Punteggi, menu | Tab, Esc | ≡, ❚❚ | Back, Start |
+| Punteggi, menu, guarda l'arma | Tab, Esc, I | ≡, ❚❚ | Back, Start |
 
 ## Sviluppo
 
@@ -80,6 +84,7 @@ npm install            # solo strumenti di sviluppo: esbuild e playwright-core
 npm run build          # dist/index.html, dist/server.js, dist/floppyfrag.img + docs/SIZE_REPORT.md
 npm test               # test unitari e di integrazione (node:test)
 npm run e2e            # test end-to-end con browser reali (Microsoft Edge headless)
+npm run shots          # rigenera screenshot e GIF della documentazione
 node test/bench.mjs    # benchmark del server
 npm run dev            # server dai sorgenti
 ```
@@ -94,6 +99,7 @@ file, non quella compressa.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architettura dell'engine |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | protocollo di rete binario |
 | [docs/EDITORS.md](docs/EDITORS.md) | editor di mappe e di armi |
+| [docs/WEAPONS.md](docs/WEAPONS.md) | R-144 Redline e ARC-X Emerald Storm: meccaniche, modello, costo in byte |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | messa in produzione, HTTPS/WSS, reverse proxy, Docker |
 | [docs/SIZE_REPORT.md](docs/SIZE_REPORT.md) | dimensioni per componente (generato dalla build) |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | prestazioni misurate e cosa non è stato misurato |

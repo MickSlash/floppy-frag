@@ -151,6 +151,7 @@ const EVENTS = [
   [E.BOOM, 3.5, 0.25, -9, 4.2, 5],
   [E.PSPAWN, 64999, 1, 5, 1, 1, 2, 3, 30, -4.5, 0.75, 1],
   [E.VENT, 7],
+  [E.CHAIN, 13, [1, 2, 3, 4.5, 1.25, -6, 0, 0, 0]],
   [E.PEND, 12, -5.5, 6, 7.25, 1],
   [E.PBOUNCE, 300, 1, 2, 3, -20, 5.5, 0],
   [E.PICK, 6, 513, 15],
@@ -200,7 +201,7 @@ test('events: positions are quantised to 1/32 m and saturate at +-1024 m; odd va
   assert.equal(rt([E.KILL, 1, 2, 3, 0xffff])[4], 0xffff, '16 medal bits');
   assert.equal(rt([E.INFO, 1, 2, 1, 300, 'x'.repeat(400)])[5].length, 255);
   // unknown event ids: the writer emits just the id, the reader rejects it
-  for (const bad of [0, 19, 99, 255]) assert.throws(() => readEvent(new Reader(new Uint8Array([bad, 1, 2, 3, 4, 5, 6, 7, 8]))), /bad event/);
+  for (const bad of [0, 20, 99, 255]) assert.throws(() => readEvent(new Reader(new Uint8Array([bad, 1, 2, 3, 4, 5, 6, 7, 8]))), /bad event/);
   // truncated payloads throw
   for (const e of EVENTS) {
     const w = new Writer(); writeEvent(w, e); const full = w.out();
@@ -408,7 +409,7 @@ test('2 000 random / truncated / corrupted inputs each: decodeCfg, readSnap, rea
   const validCfg = (c) => { assert.ok(c.map && Array.isArray(c.map.items) && c.map.items.length <= 700); assert.ok(c.weapons.length <= 255); new Sim(c); };
   const okCfg = fuzz('decodeCfg', (u8) => decodeCfg(new Reader(u8)), validCfg, cfgSeeds);
   const okSnap = fuzz('readSnap', (u8) => readSnap(new Reader(u8)), (s) => { assert.ok(s.pl.length <= 255 && s.ev.length <= 65535); }, snapSeeds);
-  const okEv = fuzz('readEvent', (u8) => readEvent(new Reader(u8)), (e) => assert.ok(e[0] >= 1 && e[0] <= 18), evSeeds);
+  const okEv = fuzz('readEvent', (u8) => readEvent(new Reader(u8)), (e) => assert.ok(e[0] >= 1 && e[0] <= 19), evSeeds);
   const okCmd = fuzz('readCmd', (u8) => readCmd(new Reader(u8)), (c) => { assert.ok(c.b >= 0 && c.b <= 63 && Math.abs(c.f) <= 127 && Math.abs(c.s) <= 127 && Math.abs(c.pitch) <= 1.55 && c.yaw >= 0 && c.yaw <= TAU + 1e-9); }, cmdSeeds);
   const okMap = fuzz('decodeMap', (u8) => decodeMap(u8), (m) => assert.ok(m.items.length <= 700), mapSeeds);
   const okMapCode = fuzz('mapFromCode', (u8) => mapFromCode('M' + b64enc(u8)), null, mapSeeds);

@@ -55,6 +55,19 @@ export class Fx {
     this.burst(x, y, z, 14 * k + 4, r * 4.5, [1, 0.9, 0.5], 0.05, 0.6, 1.2);
     this.burst(x, y + 0.2, z, 10 * k + 3, r * 0.9, [0.35, 0.33, 0.36], 0.5, 1.1, -0.15, true, 0.8);
   }
+  /** Procedural lightning: a jagged chain of short beams from a to b (plus an occasional side branch). */
+  bolt(ax, ay, az, bx, by, bz, col, width = 0.05, life = 0.22, jag = 0.35) {
+    const n = Math.max(2, Math.min(7, Math.round(Math.hypot(bx - ax, by - ay, bz - az) / 1.2)));
+    let px = ax, py = ay, pz = az;
+    for (let i = 1; i <= n; i++) {
+      const k = i / n, j = i < n ? jag : 0;
+      const x = ax + (bx - ax) * k + (Math.random() - 0.5) * j, y = ay + (by - ay) * k + (Math.random() - 0.5) * j, z = az + (bz - az) * k + (Math.random() - 0.5) * j;
+      this.beam(px, py, pz, x, y, z, col, width, life);
+      this.beam(px, py, pz, x, y, z, [1, 1, 1], width * 0.35, life * 0.7);
+      if (i < n && Math.random() < 0.35 * this.budget) this.beam(x, y, z, x + (Math.random() - 0.5) * 0.9, y + (Math.random() - 0.5) * 0.9, z + (Math.random() - 0.5) * 0.9, col, width * 0.5, life * 0.6);
+      px = x; py = y; pz = z;
+    }
+  }
   beam(ax, ay, az, bx, by, bz, col, width, life) { if (this.beams.length < 120) this.beams.push({ ax, ay, az, bx, by, bz, col, width, life, max: life }); }
   /** A body part flying off: mesh + ballistic motion + spin. */
   chunk(mesh, x, y, z, vx, vy, vz, world, scale) {

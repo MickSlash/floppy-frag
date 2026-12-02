@@ -3,7 +3,10 @@
 import { DT, TICK, B, M, MOD, E, MEDAL, SAY, PK, PHASE, MAX_PLAYERS, MAX_WEAPONS, sanitizeMods } from './defs.js';
 import { clamp, rng, angDiff } from './util.js';
 import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, los, hit, updateDoors, boxFree } from './world.js';
-import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon } from './weapons.js';
+import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon, PERFECT_BONUS } from './weapons.js';
+
+/** Chain lightning: reach of one jump (m) and how much of the damage survives each jump. */
+export const CHAIN_RANGE = 8, CHAIN_KEEP = 0.6;
 
 /** Damage / knockback and blast-radius multipliers of a shot released at charge k (0..1). */
 const chargeDmg = (k) => 0.4 + 0.6 * k, chargeRad = (k) => 0.6 + 0.4 * k;
@@ -224,7 +227,7 @@ export class Sim {
 
   shoot(p, mi, k = 1) {
     const def = this.defs[p.wi], m = def.modes[mi], w = this.w;
-    const cd = m.chg ? chargeDmg(k) : 1, cr = m.chg ? chargeRad(k) : 1;      // charged shots scale with the charge
+    const cd = m.chg ? chargeDmg(k) * (m.pc && k >= 1 ? PERFECT_BONUS : 1) : 1, cr = m.chg ? chargeRad(k) : 1;      // charged shots scale with the charge
     const ox = p.x, oy = this.eyeY(p), oz = p.z;
     const cp = Math.cos(p.pitch), aim = [cp * Math.cos(p.yaw), Math.sin(p.pitch), cp * Math.sin(p.yaw)];
     this.assistDir(p, ox, oy, oz, aim, m);
@@ -277,6 +280,7 @@ export class Sim {
         if (!pierce && m.spread > 2 && t > 12) dmg *= clamp(1.4 - t / 30, 0.4, 1);   // scatter guns fall off
         if (m.knock) this.push(q, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
         this.damage(q, dmg, p, p.wi, head ? 1 : 0, ox + dx * t, oy + dy * t, oz + dz * t, t);
+        if (m.chain) this.chain(q, m, p, p.wi, dmg);
         if (!pierce) { end = t; break; }
       }
       const ex = ox + dx * end, ey = oy + dy * end, ez = oz + dz * end;
@@ -294,7 +298,7 @@ export class Sim {
   spawnProj(p, mi, x, y, z, vx, vy, vz, k = 1) {
     if (this.proj.length > 220) this.endProj(this.proj[0], false);
     const m = this.defs[p.wi].modes[mi];
-    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0, k, c: m.chg ? chargeDmg(k) : 1, cr: m.chg ? chargeRad(k) : 1 };
+    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0, k, c: m.chg ? chargeDmg(k) * (m.pc && k >= 1 ? PERFECT_BONUS : 1) : 1, cr: m.chg ? chargeRad(k) : 1 };
     this.proj.push(pr);
     this.ev.push([E.PSPAWN, pr.id, p.id, p.wi, mi, x, y, z, vx, vy, vz, k]);
   }
@@ -347,6 +351,7 @@ export class Sim {
           if (!m.rad) {
             if (m.knock) this.push(victim, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
             this.damage(victim, m.dmg * pr.c, owner, pr.wi, 0, pr.x, pr.y, pr.z, 0, pr);
+            if (m.chain) this.chain(victim, m, owner, pr.wi, m.dmg * pr.c);
           }
           pr.direct = victim;
           return this.endProj(pr, true);
@@ -369,15 +374,45 @@ export class Sim {
     }
     if (m.flags & (F.PROX | F.PULL) && pr.age > 0.5) {
       const R = m.flags & F.PULL ? 7 : Math.max(1.6, m.rad * 0.45);
+      let pulling = false;
       for (const q of this.players) {
         if (!foe(q)) continue;
         const dx = pr.x - q.x, dy = pr.y - (q.y + 0.9), dz = pr.z - q.z, d = Math.hypot(dx, dy, dz);
         if (d > R) continue;
         if (m.flags & F.PULL) {
-          if (d > 0.6 && los(w, pr.x, pr.y, pr.z, q.x, q.y + 0.9, q.z)) { const a = 46 * (1 - d / R) * DT / d; this.push(q, dx * a, dy * a + 0.25 * DT * 22, dz * a); }
+          // a vortex that has reeled somebody right in goes off there instead of drifting past the group
+          if (d < 1.7 && m.rad > 0) return this.endProj(pr, true);
+          if (d > 0.6 && los(w, pr.x, pr.y, pr.z, q.x, q.y + 0.9, q.z)) { const a = (30 + 70 * (1 - d / R)) * DT / d; this.push(q, dx * a, dy * a + 0.25 * DT * 22, dz * a); pulling = true; }
         } else if (los(w, pr.x, pr.y, pr.z, q.x, q.y + 0.9, q.z)) return this.endProj(pr, true);
       }
+      // a vortex with somebody in its grip slows to a crawl, so the catch can be reeled in
+      if (pulling && !pr.stuck) { const sp = Math.hypot(pr.vx, pr.vy, pr.vz); if (sp > 2.5) { const k = Math.max(2.5 / sp, 1 - 3 * DT); pr.vx *= k; pr.vy *= k; pr.vz *= k; if (++pr.sync % 6 === 0) this.ev.push([E.PBOUNCE, pr.id, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz]); } }
     }
+  }
+
+  /**
+   * Chain lightning: from the victim the bolt jumps to the nearest enemy within CHAIN_RANGE that it can
+   * "see" (walls stop it), up to m.chain times, each jump doing CHAIN_KEEP of the previous damage.
+   * Team-mates, spawn-protected players and anyone already struck are skipped.
+   */
+  chain(first, m, owner, wi, dmg) {
+    const h = PH.h * this.ph.scale * 0.6, pts = [first.x, first.y + h, first.z], struck = new Set([first.id]);
+    let from = first;
+    for (let n = 0; n < m.chain; n++) {
+      let best = null, bd = CHAIN_RANGE;
+      for (const q of this.players) {
+        if (!q.alive || q === owner || struck.has(q.id) || q.prot > 0 || (owner && this.ally(owner, q))) continue;
+        const d = Math.hypot(q.x - from.x, q.y - from.y, q.z - from.z);
+        if (d < bd && los(this.w, from.x, from.y + h, from.z, q.x, q.y + h, q.z)) { bd = d; best = q; }
+      }
+      if (!best) break;
+      dmg *= CHAIN_KEEP;
+      struck.add(best.id);
+      pts.push(best.x, best.y + h, best.z);
+      this.damage(best, dmg, owner, wi, 0, best.x, best.y + h, best.z);
+      from = best;
+    }
+    if (pts.length > 3) this.ev.push([E.CHAIN, wi, pts]);
   }
 
   explode(x, y, z, m, owner, wi, scale, pr, c = 1) {

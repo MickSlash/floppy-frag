@@ -65,21 +65,27 @@ No drag handles for resizing (steppers and keys only). Jump pads are always 0.2 
 A weapon is a set of numbers and switches; behaviours are combined, never programmed.
 
 ### What can be changed
-- **Looks**: name, colour, one of 8 body shapes, size, 12 optional parts (scope, stock, magazine,
+- **Looks**: name, colour, one of 10 body shapes (including the Redline rifle and the ARC-X arc crossbow), size, 12 optional parts (scope, stock, magazine,
   drum, fins, tanks, muzzle ring, antenna, coils, stripe, spike, duck mascot). The 3D preview
   rotates by itself or by dragging.
 - **Ammo**: clip size, spare ammo (0 = endless), reload time.
+- **Heat**: heat per shot (0 = the weapon never overheats) and cooling speed. A weapon that fills its gauge
+  locks until it has cooled to 45%; the gauge is shown on the HUD and by the weapon's energy cells.
 - **Main fire and special fire** (special can be none, zoom, or a full second mode): type (instant
   bullet, flying shot, piercing beam, shove blast), damage, shots per second, scatter, shots at
   once, shot speed, weight (gravity), bounces, explosion size, push (negative pulls), kickback on
   the shooter, lifetime, ammo per shot, hold-to-fire, shot look and size, sparkles, headshot bonus,
-  recoil, and behaviours: follows enemies, sticks to walls, pulls enemies in, explodes when someone
+  recoil, **charge time** (hold the button, release to fire: damage, blast and shot size grow with the charge),
+  **perfect charge** (releasing just as the charge fills gives +25% damage; the window is wider on Easy Fun),
+  **chain lightning** (a hit jumps to up to 3 more enemies within 8 m, 60% of the damage per jump, never
+  through walls or to team-mates), and behaviours: follows enemies, sticks to walls, pulls enemies in, explodes when someone
   is near, keeps bouncing until its time runs out. Controls that do not apply to a type are hidden.
 - **Sound**: tone, start pitch, end pitch, length, noise, with a Listen button.
 
 ### Power budget
-`sanitizeWeapon()` clamps every value and limits `damage × shots × rate × explosion factor ÷ ammo
-per shot` so that custom weapons stay absurd but playable. When the budget lowers the damage the
+`sanitizeWeapon()` clamps every value and limits `damage × shots × rate × explosion factor × chain factor
+(1 + 0.45 per jump) × perfect-charge factor ÷ ammo per shot` (a charged mode counts as firing at most once per
+charge time) so that custom weapons stay absurd but playable. When the budget lowers the damage the
 editor shows the real value and says so. The same function runs on the server for every weapon a
 host adds to a room, so a modified client cannot bring an illegal weapon into a match.
 

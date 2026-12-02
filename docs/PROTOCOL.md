@@ -1,4 +1,7 @@
-# FLOPPY FRAG network protocol (version 3)
+# FLOPPY FRAG network protocol (version 5)
+
+Version history: 3 first release · 4 charge and heat state, projectile charge, `VENT` event (R-144 Redline) ·
+5 `CHAIN` event (ARC-X Emerald Storm), weapon format 3.
 
 Source of truth: `src/shared/defs.js` (ids, constants), `src/shared/proto.js` (byte layouts),
 `src/shared/room.js` (match logic), `src/server/server.js` (lobby), `src/server/ws.js` (transport).
@@ -34,7 +37,7 @@ If this document and the code disagree, the code wins. `PROTO` in `defs.js` is b
 ## 2. HELLO / WELCOME
 
 ```
-C.HELLO   u8 id=1 | u8 PROTO (3) | str name | str token
+C.HELLO   u8 id=1 | u8 PROTO (5) | str name | str token
 S.WELCOME u8 id=1 | JSON {"id": 7, "token": "<32 hex chars>", "name": "Alice"}
 ```
 
@@ -43,7 +46,7 @@ S.WELCOME u8 id=1 | JSON {"id": 7, "token": "<32 hex chars>", "name": "Alice"}
 - `token` is `''` for a new identity or the token of a previous `WELCOME` to reconnect (section 9).
 - `id` is the **member id** used in lobby JSON (`host`, `you`, `players[].id`, `kick`). It is not the in-match
   player id (that one comes with `S.START`).
-- Wrong `PROTO` → `S.ERR {"e":"version","proto":3}` and close (1002).
+- Wrong `PROTO` → `S.ERR {"e":"version","proto":5}` and close (1002).
 - Any message other than `HELLO` before the welcome, or a second `HELLO` after it, is a strike (section 10).
 
 ## 3. Lobby
@@ -154,8 +157,10 @@ Binary map (`encodeMap`): `u8 version=1 | u8 theme | str name | u32 seed | u16 n
 `u8 type | i16 x*2 | i16 y*2 | i16 z*2 | u8 sx*2 | u8 sy*2 (0 for jump pads) | u8 sz*2 | u8 rot|(col<<2) | u8 arg`.
 At most 700 items. A map share code is `'M'` + base64url of these bytes.
 
-Binary weapon (`encodeWeapon`): `u8 version=1 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
-u16 res | u8 reload*10 | u8 nModes (1–2) | nModes × 25 bytes`. The 25 mode bytes are the fields of the `MF` table in
+Binary weapon (`encodeWeapon`): `u8 version=3 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
+u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 nModes (1–2) | nModes × 28 bytes`. Decoders also accept
+version 1 (no heat/cool bytes, 25-byte modes) and version 2 (26-byte modes: adds `chg`; version 3 adds `chain`
+and `pc`). The 28 mode bytes are the fields of the `MF` table in
 `src/shared/weapons.js`, in order, each `round(value * scale)` (`knock` is signed). A weapon share code is `'W'` +
 base64url of these bytes.
 
@@ -175,7 +180,8 @@ cmd (8 bytes): u8 buttons | u8 weapon | i8 forward | i8 strafe | u16 yaw | i16 p
   `weapon`: weapon index to switch to, 255 = keep. `forward`/`strafe`: −127…127.
   `yaw` = angle/2π × 65535. `pitch` = radians × 20000, clamped to ±1.55 rad by the server.
 - The server queues at most 12 commands per player (extra ones are dropped) and consumes one per tick, two when
-  more than 4 are waiting.
+  more than 4 are waiting. Each real tick grants one command of credit (at most 6 banked), and a command is only
+  consumed against credit: however much a client sends, it gets as many simulation ticks as really elapsed.
 - `INPUT` outside a match is ignored. A truncated body or `n` > 8 is a strike.
 
 ## 6. S.SNAP
@@ -204,7 +210,8 @@ u8  mobsLeft    survival (capped at 255)
 ### Own block
 
 ```
-u8 flags        1 present, 2 on ground, 4 crouching, 8 ammo block follows, 16 alive
+u8 flags        1 present, 2 on ground, 4 crouching, 8 ammo block follows, 16 alive,
+                32 weapon overheated, 64 the charge in progress belongs to the special mode
 ```
 
 If bit 0 is clear the block ends here. Otherwise:
@@ -217,12 +224,16 @@ u8  wi          current weapon
 f32 cd          fire cooldown
 f32 rl          reload timer
 f32 sw          switch timer
-u8  fh          fire buttons held on the previous tick (1 fire, 2 alt; for semi-auto weapons)
+u8  fh          fire buttons held on the previous tick (1 fire, 2 alt; for semi-auto weapons),
+                4 = charge lock (after an automatic release the button must be let go first)
 u8  prot*20     spawn protection seconds (rounded up)
 u8  respawn*20  respawn timer seconds (rounded up)
+f32 heat        heat gauge 0-100
+f32 hcd         seconds before cooling starts
+f32 ch          seconds of charge held so far (0 = not charging)
 [if flags & 8]
 u32 own         bitmask of owned weapons
-for each set bit i in 0..23: u8 mag[i] | u16 res[i]
+for each set bit i in 0..25: u8 mag[i] | u16 res[i]
 ```
 
 The ammo block is sent in the first snapshot and whenever the weapon or magazine changes.
@@ -238,7 +249,7 @@ count × { u8 id | u8 mask | groups selected by mask }
 |---|---|---|
 | 1 | position | `i16 x, i16 y, i16 z` (1/32 m) |
 | 2 | view | `u16 yaw` (angle/2π × 65535), `i8 pitch` (radians × 80) |
-| 4 | state | `u8 flags` (1 alive, 2 ground, 4 crouch, 8 spawn-protected, 16 zoomed, 32 reloading), `u8 weapon` |
+| 4 | state | `u8 flags` (1 alive, 2 ground, 4 crouch, 8 spawn-protected, 16 zoomed, 32 reloading, 64 charging a shot, 128 weapon overheated), `u8 weapon` |
 | 8 | health | `u8 hp`, `u8 armor` (rounded up) |
 | 16 | score | `i16 score`, `u16 kills`, `u16 deaths`, `u8 streak`, `u8 gunGameLevel`, `u8 ping/4` |
 
@@ -260,7 +271,7 @@ count × { u8 type | payload }
 | 2 | HIT | `u8 victim, u8 attacker, u8 damage, u8 flags (1 head, 2 kill, 4 armor), pos` — only sent to the two players involved, except kills |
 | 3 | KILL | `u8 killer (255 = world), u8 victim, u8 weapon (255 = none), u16 medals` |
 | 4 | BOOM | `pos, u8 radius*10, u8 weapon (255 = none)` |
-| 5 | PSPAWN | `u16 projectile, u8 owner, u8 weapon, u8 mode, pos, vel` |
+| 5 | PSPAWN | `u16 projectile, u8 owner, u8 weapon, u8 mode, pos, vel, u8 charge` — charge × 255; 255 on a perfect-charge mode means "perfect" |
 | 6 | PEND | `u16 projectile, pos, u8 how (0 fizzle, 1 explode)` |
 | 7 | PBOUNCE | `u16 projectile, pos, vel` |
 | 8 | PICK | `u8 player (255 = already taken when you joined), u16 pickupIndex, u8 kind` |
@@ -273,6 +284,8 @@ count × { u8 type | payload }
 | 15 | SAY | `u8 code, u8 a, u8 b` (announcements, `SAY` in defs.js) |
 | 16 | END | `u8 kind, u8 who` — kind 0: winning player id (255 none), 1: winning team (0 draw), 2: survival wave reached |
 | 17 | CONE | `u8 player, u8 weapon, u8 mode` |
+| 18 | VENT | `u8 player` — that player's weapon overheated |
+| 19 | CHAIN | `u8 weapon, u8 n, n × pos` — chain lightning: the first victim followed by each further victim (the damage itself arrives as `HIT` events) |
 
 An unknown event id makes the rest of the snapshot undecodable; that is why `PROTO` is checked at `HELLO`.
 After `START` the first snapshot carries the whole roster (`INFO`), the pickups currently taken (`PICK` with

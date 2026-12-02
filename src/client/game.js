@@ -3,7 +3,7 @@
 import { DT, B, C, S, E, M, MOD, PK, PHASE, PROTO, MEDAL, MAX_WEAPONS } from '../shared/defs.js';
 import { Writer, Reader, clamp, angDiff, lerp } from '../shared/util.js';
 import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, hit, updateDoors, groundBelow } from '../shared/world.js';
-import { WEAPONS, K, F, initWeapons, wepStep, MIN_CHARGE } from '../shared/weapons.js';
+import { WEAPONS, K, F, initWeapons, wepStep, MIN_CHARGE, perfectWindow } from '../shared/weapons.js';
 import { THEMES } from '../shared/maps.js';
 import { Room } from '../shared/room.js';
 import { decodeCfg, readSnap, writeCmd, quantCmd } from '../shared/proto.js';
@@ -83,7 +83,7 @@ export class Game {
     this.ents = new Map();
     this.proj = new Map();
     this.picks = this.world.picks.map((p) => ({ ...p, on: true }));
-    const me = (this.me = { id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0, alive: false, prot: 0, respawn: 0 });
+    const me = (this.me = { id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0, alive: false, prot: 0, respawn: 0, assist: this.app.set.assist });
     initWeapons(me);
     this.cmds = []; this.seq = 0; this.acc = 0;
     this.px = this.py = this.pz = 0;       // previous tick position (render interpolation)
@@ -226,6 +226,19 @@ export class Game {
         for (let i = 0; i < pts.length; i += 3) this.tracer(m, mx, my, mz, pts[i], pts[i + 1], pts[i + 2], col);
         break;
       }
+      case E.CHAIN: {
+        // lightning jumping between victims: a bolt per jump, each with a higher note than the last
+        const pts = e[2], def = this.defs[e[1]], col = def ? weaponColors(def).glow : [0.4, 1, 0.8];
+        for (let i = 3; i < pts.length; i += 3) {
+          fx.bolt(pts[i - 3], pts[i - 2], pts[i - 1], pts[i], pts[i + 1], pts[i + 2], col, 0.06, 0.28);
+          fx.burst(pts[i], pts[i + 1], pts[i + 2], 6, 4, col, 0.07, 0.3);
+          const f = 520 * 1.26 ** (i / 3);
+          snd.tone({ w: 3, f0: f, f1: f * 1.02, d: 0.16, v: 0.3, t: (i / 3 - 1) * 0.07 }, [pts[i], pts[i + 1], pts[i + 2]]);
+          snd.tone({ w: 4, f0: 1500, f1: 400, d: 0.06, v: 0.25, bp: 1, t: (i / 3 - 1) * 0.07 }, [pts[i], pts[i + 1], pts[i + 2]]);
+        }
+        if (set.sndVis) this.sndDir.push({ x: pts[0], y: pts[1], z: pts[2], t: 0.7, kind: 1 });
+        break;
+      }
       case E.VENT: {
         // somebody's weapon overheated: steam and a hiss (our own is handled by prediction)
         if (e[1] === this.myId || !this.entPos(e[1], P)) break;
@@ -290,7 +303,7 @@ export class Game {
         if (!def) break;
         const m = def.modes[mi];
         // sz: visual size (charged shots grow with their charge)
-        this.proj.set(id, { id, o, wi, mi, m, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, col: weaponColors(def).glow, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : 1), lx: x, ly: y, lz: z });
+        this.proj.set(id, { id, o, wi, mi, m, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, col: m.pc && k > 0.995 ? [0.85, 1, 0.9] : weaponColors(def).glow, perfect: m.pc && k > 0.995, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : 1), lx: x, ly: y, lz: z });
         if (o !== this.myId) { snd.shot(m, [x, y, z]); if (set.sndVis) this.sndDir.push({ x, y, z, t: 0.7, kind: 1 }); const n = this.ents.get(o); if (n) n.fireT = 0.08; }
         if (m.ps === 3) snd.play('quack', [x, y, z]);
         break;
@@ -298,6 +311,8 @@ export class Game {
       case E.PEND: {
         const p = this.proj.get(e[1]);
         if (p && !e[5]) fx.impact(p.m.fx, e[2], e[3], e[4], p.col);
+        // vortex / electric shots burst into lightning; a perfect charge adds a white-green ring of bolts
+        if (p && e[5] && (p.m.flags & F.PULL || p.m.chain)) for (let i = 0, n = p.perfect ? 9 : 5; i < n; i++) { const a = (i / n) * 6.283, r = p.m.rad * (p.perfect ? 1 : 0.8); fx.bolt(e[2], e[3], e[4], e[2] + Math.cos(a) * r, e[3] + (Math.random() - 0.3) * 1.5, e[4] + Math.sin(a) * r, p.col, 0.07, 0.35, 0.6); }
         this.proj.delete(e[1]);
         break;
       }
@@ -382,6 +397,7 @@ export class Game {
     const ck = m.chg ? 0.5 + 0.5 * k : 1;                   // charged shots hit harder in every sense
     snd.shot(m, null, 0.6 * (m.chg ? 0.7 + 0.5 * k : 1));
     if (m.chg) snd.tone({ w: 0, f0: 90, f1: 35, d: 0.35, v: 0.5 * k });
+    if (m.pc && k >= 1) { this.perfT = 1.6; snd.play('perfect'); }
     this.vmKick = Math.min(1.8, this.vmKick + (0.3 + m.rec * 0.12) * ck);
     if (!set.motion) this.kick += m.rec * 0.012 * ck;
     fx.shake = Math.min(1, fx.shake + m.rec * 0.04 * ck);
@@ -574,14 +590,21 @@ export class Game {
         this.chT = k < 1 ? 0.085 : 0.16;
         snd.tone({ w: 2, f0: 160 + 900 * k, f1: 190 + 1000 * k, d: 0.1, v: 0.1 + 0.12 * k, n: 0.05 });
         if (k >= MIN_CHARGE && !this.chReady) { this.chReady = true; snd.play('ui'); }
+        // perfect-charge window: tell the player the moment it opens
+        const inWin = m.pc && me.ch >= m.chg && me.ch <= m.chg + perfectWindow(me);
+        if (inWin && !this.chWin) snd.tone({ w: 3, f0: 1320, f1: 1320, d: 0.09, v: 0.3 });
+        this.chWin = inWin;
       }
       this.muzzle(P);
       for (let i = 0; i < 2; i++) {                         // sparks spiralling into the barrel
         const a = Math.random() * 6.283, r = 0.16 * (1.2 - k * 0.5), c = this.cam;
         const ox = (c.right[0] * Math.cos(a) + c.up[0] * Math.sin(a)) * r, oy = (c.right[1] * Math.cos(a) + c.up[1] * Math.sin(a)) * r, oz = (c.right[2] * Math.cos(a) + c.up[2] * Math.sin(a)) * r;
-        fx.spark(P[0] + ox, P[1] + oy, P[2] + oz, -ox * 5, -oy * 5, -oz * 5, k > 0.95 ? [1, 1, 1] : col, 0.01 + 0.012 * k, 0.2);
+        fx.spark(P[0] + ox, P[1] + oy, P[2] + oz, -ox * 5, -oy * 5, -oz * 5, k > 0.95 ? [1, 1, 1] : col, 0.005 + 0.006 * k, 0.2);
       }
-    } else { this.chK = 0; this.chReady = false; }
+    } else { this.chK = 0; this.chReady = false; this.chWin = false; }
+    if (this.perfT > 0) this.perfT -= dt;
+    // electric weapons hum quietly while held
+    if (def.body === 9 && (this.humT = (this.humT || 0) - dt) <= 0) { this.humT = 0.9 + Math.random() * 0.5; snd.tone({ w: 2, f0: 58, f1: 62, d: 0.5, v: 0.035, a: 0.15 }); if (Math.random() < 0.4) snd.tone({ w: 4, f0: 1800, f1: 900, d: 0.03, v: 0.04, bp: 1 }); }
     if (this.ventT > 0) {
       this.ventT -= dt;
       this.muzzle(P);
@@ -696,6 +719,7 @@ export class Game {
         const cells = this.wmesh(e.wi, 1, 2);
         R.draw(this.wmesh(e.wi, 1, cells ? 1 : 0), mul(M0, base, M2), tint);
         if (cells) R.draw(cells, M0, this.cellTint(e.flags & 128 ? 100 : 0, e.flags & 64 ? 0.8 : 0, e.flags & 128, e.flags & 32 ? 0.4 : 0, t, CELL));
+        if (cells && dist < 30) { const zap = this.wmesh(e.wi, 0, 3 + (((t * 12) | 0) + e.id) % 3); if (zap) R.draw(zap, M0, e.flags & 64 ? ZAPHOT : null); }
       }
       if (set.gfx > 0 && dist < 45 && shadows < 24) {
         const g = groundBelow(w, e.x, e.y + 0.3, e.z, 0.2, 8);
@@ -749,17 +773,27 @@ export class Game {
       const f = 0.5 - this.vmKick * 0.06 - this.zoomK * 0.1, rgt = 0.23 + bx - this.zoomK * 0.2, up = -0.2 - by - rl * 0.22 - sw * 0.3 - this.dip * 0.5;
       const A = cam.fwd, Rv = cam.right, U = cam.up;
       const x = E3[0] + A[0] * f + Rv[0] * rgt + U[0] * up, y = E3[1] + A[1] * f + Rv[1] * rgt + U[1] * up, z = E3[2] + A[2] * f + Rv[2] * rgt + U[2] * up;
-      const s = Math.min(0.62, 0.3 / muzzleOf(def) + 0.2);
+      const s = Math.min(0.62, 0.3 / muzzleOf(def) + 0.2) * (def.body === 9 ? 0.82 : 1);   // the crossbow's big arc must not hide the view
       // procedural extras: idle breathing, charge vibration, overheat tilt (venting), inspect turn
       const ck = this.chK || 0, vib = ck * 0.004, idle = motion ? Math.sin(t * 1.3) * 0.004 : 0;
       const hot = me.oh ? 1 : 0, vt = this.ventK = (this.ventK || 0) + (hot - (this.ventK || 0)) * Math.min(1, dt * 8);
       const ins = this.inspectT > 0 ? Math.sin(Math.min(1, (2.4 - this.inspectT) / 2.4) * Math.PI) : 0;
       const jx = (Math.random() - 0.5) * vib, jy = (Math.random() - 0.5) * vib;
       const cells = this.wmesh(me.wi, 0, 2);
+      const cant = def.body === 9 ? 1 : 0;                  // the crossbow is held canted, so its arc faces the player
       trs(M0, x + Rv[0] * jx + U[0] * (jy + idle) - A[0] * ck * 0.03, y + Rv[1] * jx + U[1] * (jy + idle + ins * 0.05) - A[1] * ck * 0.03, z + Rv[2] * jx + U[2] * (jy + idle) - A[2] * ck * 0.03,
-        yaw - 0.06 + ins * 1.1, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9, s);
+        yaw - 0.06 + ins * 1.1 - cant * 0.2, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9 - cant * 0.55, s);
       R.draw(this.wmesh(me.wi, 0, cells ? 1 : 0), M0, me.prot > 0 ? [1, 1, 1, 0.15] : me.oh ? [1.25, 0.9, 0.9, 0.04] : null);
       if (cells) R.draw(cells, M0, this.cellTint(me.heat, ck, me.oh, me.rl > 0 ? 1 - me.rl / def.reload : 0, t, CELL));
+      // animated electricity (weapons that have lightning shapes): one arc at rest, more and brighter while charging
+      if (cells && me.rl <= 0) {
+        const f = (t * 14) | 0, zap = this.wmesh(me.wi, 0, 3 + f % 3);
+        if (zap && (ck > 0 || f % 4 !== 3)) {
+          R.draw(zap, M0, ck > 0 ? ZAPHOT : null);
+          if (ck > 0.35) R.draw(this.wmesh(me.wi, 0, 3 + (f + 1) % 3), M0, ZAPHOT);
+          if (ck > 0.8) R.draw(this.wmesh(me.wi, 0, 3 + (f + 2) % 3), M0, ZAPHOT);
+        }
+      }
       if (this.flash > 0 && set.flash) {
         const L = muzzleOf(def) * s + 0.05, q = fx.add, c = weaponColors(def).glow, r = 0.09 + Math.random() * 0.05;
         const fxm = x + M0[0] / s * L, fym = y + M0[1] / s * L + 0.03, fzm = z + M0[2] / s * L;
@@ -772,6 +806,7 @@ export class Game {
 }
 const NOOP = () => {};
 const CELL = [1, 1, 1, 0];
+const ZAPHOT = [1, 1, 1, 0.5];
 const HITTINT = [1, 1, 1, 0.55];
 const PICKCOL = [[1, 0.3, 0.3, 0], [1, 0.8, 0.2, 0], [0.3, 0.6, 1, 0], [0.4, 1, 0.4, 0], [1, 1, 1, 0]];
 const MEDAL_KEYS = [[MEDAL.HEAD, 'm_head'], [MEDAL.DOUBLE, 'm_double'], [MEDAL.MULTI, 'm_multi'], [MEDAL.STREAK3, 'm_s3'], [MEDAL.STREAK5, 'm_s5'], [MEDAL.STREAK8, 'm_s8'],

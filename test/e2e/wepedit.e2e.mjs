@@ -180,7 +180,7 @@ async function main() {
   eq(codes.size, 10, 'ten random weapons are all different');
   await ctl('base').selectOption('6'); await step();
   eq(await def(), WEAPONS[6], 'start-from picker loads a built-in');
-  eq(await ctl('base').locator('option').count(), 13, 'twelve built-ins offered');
+  eq(await ctl('base').locator('option').count(), 15, 'the fourteen built-ins are offered');
 
   console.log('save / reload');
   await rec(4);
@@ -243,7 +243,7 @@ async function main() {
   await act('save').click(); await step();
   const e = await def();
   ok(valid(e), 'hostile-but-parsable file is neutralised into a valid weapon');
-  ok(!/[<>]/.test(e.name) && e.name.length <= 18, `name is stripped of markup (${J(e.name)})`);
+  ok(!/[<>]/.test(e.name) && e.name.length <= 20, `name is stripped of markup (${J(e.name)})`);
   ok(await page.evaluate(() => document.querySelectorAll('img,script:not(:first-of-type),b>b').length === 0 && document.querySelectorAll('.we img, .we script').length === 0), 'no DOM nodes were created from the name');
   ok(await page.evaluate(() => ({}).polluted === undefined && ({}).x === undefined && ({}).p === undefined), 'no prototype pollution');
   ok((await page.locator('.we-stats').textContent()).includes(e.name), 'the name is shown as plain text');
@@ -277,14 +277,14 @@ async function main() {
   const edited = await def();
   await act('test').click();
   ok(await page.evaluate(() => window.FF.game.active && window.FF.editor === null && window.FF.ui.screen === ''), 'test range starts a match');
-  eq(await page.evaluate(() => window.FF.game.defs.length), 13, 'range has 12 built-ins + the new weapon');
-  eq(await page.evaluate(() => window.FF.game.defs[12]), edited, 'last weapon def equals the edited weapon');
+  eq(await page.evaluate(() => window.FF.game.defs.length), 15, 'range has the 14 built-ins + the new weapon');
+  eq(await page.evaluate(() => window.FF.game.defs[14]), edited, 'last weapon def equals the edited weapon');
   await step(30);
-  eq(await page.evaluate(() => window.FF.game.me.wi), 12, 'player holds the new weapon');
+  eq(await page.evaluate(() => window.FF.game.me.wi), 14, 'player holds the new weapon');
   const fired = await page.evaluate((mag) => {
     const FF = window.FF; let seen = false;
     FF.input.mb = 1;
-    for (let i = 0; i < 120; i++) { FF.step(1); if (FF.game.proj.size > 0 || FF.game.me.mag[12] < mag) seen = true; }
+    for (let i = 0; i < 120; i++) { FF.step(1); if (FF.game.proj.size > 0 || FF.game.me.mag[14] < mag) seen = true; }
     FF.input.mb = 0;
     return seen;
   }, edited.mag);

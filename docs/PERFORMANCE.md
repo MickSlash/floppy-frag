@@ -9,7 +9,7 @@ presented as a result.
 |---|---|
 | 60–144 fps on modern PCs | **Partly measured.** On the development PC (Ryzen 7 5700G, integrated Radeon graphics) the game ran at about 85 fps in an 800×600 embedded browser view with 8 players, spending about 0.8 ms of CPU per frame (simulation + rendering submission). A full-screen, real-window run was not performed; run `node test/e2e/perf.mjs` for that. |
 | 60 fps on mid-range phones, 30 fps on weak devices | **Not measured.** No physical phone or tablet was tested. `node test/e2e/perf.mjs --slow` gives a CPU-throttled emulation only. |
-| Fast start | The client is one 229 KB file with no further requests; a first-time player is in a match about three clicks after the first screen (automated test: under 5 s including the browser's own latency under software rendering). |
+| Fast start | The client is one 246 KB file with no further requests; a first-time player is in a match about three clicks after the first screen (automated test: under 5 s including the browser's own latency under software rendering). |
 | Low memory | Server: 103 MB RSS / 22 MB heap after the benchmark below. Client memory was not profiled. |
 | Low network traffic | **Measured:** about 3.3 KB/s down and 0.9 KB/s up per player in an 8-player match (table below). |
 | Light server | **Measured:** an 8-player match costs about 0.1 ms per 60 Hz tick, under 1% of one CPU core. |
@@ -23,26 +23,26 @@ CPU: AMD Ryzen 7 5700G with Radeon Graphics · Node v24.21.0 · win32 x64
 
 | Scenario | avg tick | p99 tick | worst tick | share of 16.7 ms budget | down / client | up / client |
 |---|---:|---:|---:|---:|---:|---:|
-| Floppy Arena: 2 humans + 6 bots | 0.093 ms | 0.563 ms | 17.41 ms | 0.56% | 3.35 KB/s | 0.94 KB/s |
-| Neon Factory: 2 humans + 6 bots | 0.098 ms | 0.979 ms | 25.58 ms | 0.59% | 3.36 KB/s | 0.94 KB/s |
-| Sky Islands: 2 humans + 6 bots | 0.077 ms | 0.521 ms | 24.47 ms | 0.46% | 3.20 KB/s | 0.94 KB/s |
-| Tiny Town: 2 humans + 6 bots | 0.063 ms | 0.419 ms | 24.71 ms | 0.38% | 3.31 KB/s | 0.94 KB/s |
-| Retro Lab: 2 humans + 6 bots | 0.071 ms | 0.351 ms | 19.62 ms | 0.43% | 3.30 KB/s | 0.94 KB/s |
-| Gravity Pit: 2 humans + 6 bots | 0.091 ms | 0.769 ms | 11.84 ms | 0.54% | 3.30 KB/s | 0.94 KB/s |
-| Floppy Arena: 8 humans, no bots | 0.048 ms | 0.398 ms | 2.80 ms | 0.29% | 3.50 KB/s | 0.94 KB/s |
-| Neon Factory: 16 players (4 humans + 12 bots) | 0.221 ms | 2.790 ms | 19.06 ms | 1.33% | 5.04 KB/s | 0.94 KB/s |
-| Neon Factory: 16 humans | 0.124 ms | 1.377 ms | 7.07 ms | 0.74% | 5.46 KB/s | 0.94 KB/s |
+| Floppy Arena: 2 humans + 6 bots | 0.056 ms | 0.284 ms | 10.76 ms | 0.34% | 3.57 KB/s | 0.94 KB/s |
+| Neon Factory: 2 humans + 6 bots | 0.051 ms | 0.262 ms | 12.16 ms | 0.30% | 3.53 KB/s | 0.94 KB/s |
+| Sky Islands: 2 humans + 6 bots | 0.040 ms | 0.154 ms | 11.52 ms | 0.24% | 3.39 KB/s | 0.94 KB/s |
+| Tiny Town: 2 humans + 6 bots | 0.037 ms | 0.150 ms | 6.68 ms | 0.22% | 3.58 KB/s | 0.94 KB/s |
+| Retro Lab: 2 humans + 6 bots | 0.036 ms | 0.144 ms | 7.87 ms | 0.21% | 3.59 KB/s | 0.94 KB/s |
+| Gravity Pit: 2 humans + 6 bots | 0.029 ms | 0.197 ms | 2.27 ms | 0.17% | 3.50 KB/s | 0.94 KB/s |
+| Floppy Arena: 8 humans, no bots | 0.019 ms | 0.075 ms | 0.33 ms | 0.12% | 3.74 KB/s | 0.94 KB/s |
+| Neon Factory: 16 players (4 humans + 12 bots) | 0.050 ms | 0.249 ms | 3.76 ms | 0.30% | 5.25 KB/s | 0.94 KB/s |
+| Neon Factory: 16 humans | 0.047 ms | 0.172 ms | 0.67 ms | 0.28% | 5.62 KB/s | 0.94 KB/s |
 
 | Map | collision solids | nav nodes | nav build |
 |---|---:|---:|---:|
-| Floppy Arena | 30 | 2084 | 6.9 ms |
-| Neon Factory | 40 | 2360 | 6.1 ms |
-| Sky Islands | 40 | 920 | 13.4 ms |
-| Tiny Town | 53 | 2482 | 9.0 ms |
-| Retro Lab | 67 | 2152 | 17.5 ms |
-| Gravity Pit | 31 | 1196 | 5.3 ms |
+| Floppy Arena | 30 | 2084 | 3.0 ms |
+| Neon Factory | 40 | 2360 | 3.5 ms |
+| Sky Islands | 40 | 920 | 3.3 ms |
+| Tiny Town | 53 | 2482 | 4.4 ms |
+| Retro Lab | 67 | 2152 | 4.1 ms |
+| Gravity Pit | 31 | 1196 | 2.2 ms |
 
-Process memory after the runs: RSS 103 MB, heap used 22 MB.
+Process memory after the runs: RSS 104 MB, heap used 26 MB.
 
 Notes:
 - The "worst tick" values of 12–26 ms are the one-off construction of the bot navigation graph on the

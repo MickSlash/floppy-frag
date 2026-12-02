@@ -53,6 +53,7 @@ export function writeEvent(w, e) {
     case E.SAY: w.u8(e[1]).u8(e[2]).u8(e[3]); break;
     case E.END: w.u8(e[1]).u8(e[2]); break;
     case E.CONE: w.u8(e[1]).u8(e[2]).u8(e[3]); break;
+    case E.CHAIN: { const pts = e[2]; w.u8(e[1]).u8(pts.length / 3); for (let i = 0; i < pts.length; i += 3) P3(w, pts, i); break; }
   }
 }
 export function readEvent(r) {
@@ -74,6 +75,7 @@ export function readEvent(r) {
     case E.SAY: e.push(r.u8(), r.u8(), r.u8()); break;
     case E.END: e.push(r.u8(), r.u8()); break;
     case E.CONE: e.push(r.u8(), r.u8(), r.u8()); break;
+    case E.CHAIN: { e.push(r.u8()); const pts = []; for (let n = r.u8(); n > 0; n--) R3(r, pts); e.push(pts); break; }
     default: throw new Error('bad event ' + t);
   }
   return e;

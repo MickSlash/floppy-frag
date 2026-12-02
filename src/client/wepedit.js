@@ -17,7 +17,7 @@ const FIELDS = [
   ['spread', 'w_spread', 0, 25, 0.1, ALL], ['rec', 'w_rec', 0, 10, 0.1, ALL], ['spd', 'w_spd', 2, 250, 1, PROJ | CONE],
   ['grav', 'w_grav', 0, 3, 0.05, PROJ], ['bnc', 'w_bnc', 0, 10, 1, PROJ], ['life', 'w_life', 0.2, 20, 0.1, PROJ],
   ['rad', 'w_rad', 0, 10, 0.1, HIT | PROJ], ['knock', 'w_knock', -30, 30, 0.5, ALL], ['self', 'w_self', 0, 30, 0.5, ALL],
-  ['cost', 'w_cost', 1, 20, 1, ALL], ['head', 'w_head', 1, 4, 0.1, HIT | BEAM], ['chg', 'w_chg', 0, 3, 0.1, ALL],
+  ['cost', 'w_cost', 1, 20, 1, ALL], ['head', 'w_head', 1, 4, 0.1, HIT | BEAM], ['chg', 'w_chg', 0, 3, 0.1, ALL], ['pc', 'w_pc', 0, 1, 1, ALL], ['chain', 'w_chain', 0, 3, 1, HIT | PROJ | BEAM],
 ];
 // Values given to fields that the chosen type ignores, so nothing invisible keeps acting.
 const NEUTRAL = { n: 1, grav: 0, bnc: 0, rad: 0, head: 1.5 };
@@ -290,7 +290,7 @@ export class WeaponEditor {
     for (const e of this.panel.children) this.open_[e.dataset.s] = e.open;     // remember which sections are unfolded
     this.syncs = [];
     const bt = (label, fn, key, cls = '') => h('button' + cls, { 'data-a': key, onclick: () => { ui.click(); fn(); } }, t(label));
-    const name = h('input', { type: 'text', maxLength: 18, value: w.name, 'data-k': 'name', oninput: () => { w.name = name.value; this.changed(); }, onchange: () => { name.value = w.name = this.d.name; } });
+    const name = h('input', { type: 'text', maxLength: 20, value: w.name, 'data-k': 'name', oninput: () => { w.name = name.value; this.changed(); }, onchange: () => { name.value = w.name = this.d.name; } });
     const sw = h('span.sw'), code = h('textarea.we-code', { readOnly: true, rows: 3, 'data-k': 'code' });
     const paste = h('input', { type: 'text', placeholder: t('e_paste'), 'data-k': 'paste', maxLength: 400 });
     const file = h('input', { type: 'file', accept: '.ffweapon,.json,application/json', 'data-k': 'file', style: 'display:none', onchange: () => {

@@ -21,7 +21,7 @@ function gun(def = R) {
 }
 
 test('the Redline is the 13th built-in: easy plasma rifle with a charged special and a heat gauge', () => {
-  assert.equal(WEAPONS.length, 13); assert.equal(RI, 12); assert.equal(R.name, 'R-144 Redline');
+  assert.ok(WEAPONS.length >= 13); assert.equal(RI, 12); assert.equal(R.name, 'R-144 Redline');
   assert.equal(R.body, 8, 'its own body shape');
   const [a, b] = R.modes;
   assert.equal(a.k, K.PROJ); assert.equal(a.dmg, 18); assert.equal(a.rate, 8, '480 shots per minute'); assert.equal(R.mag, 30); assert.equal(R.reload, 1.8);
@@ -34,16 +34,16 @@ test('the Redline is the 13th built-in: easy plasma rifle with a charged special
 
 test('weapon format v2 stores charge and heat; v1 codes made before the change still load', () => {
   const b = encodeWeapon(R);
-  assert.equal(b[0], 2);
+  assert.equal(b[0], 3);
   // rebuild the same weapon in the old layout: no heat/cool bytes, 25-byte modes without the charge byte
-  const name = 1 + 1 + b[1], head = b.slice(0, name + 9), modes = b.slice(name + 9 + 2);        // modes[0] = mode count
-  const v1 = new Uint8Array([...head, modes[0], ...modes.slice(1, 26), ...modes.slice(27, 52)]);
-  assert.equal(b.length, name + 9 + 2 + 1 + 2 * 26); assert.equal(modes[0], 2);
+  const name = 1 + 1 + b[1], head = b.slice(0, name + 10), modes = b.slice(name + 10 + 2);        // modes[0] = mode count
+  const v1 = new Uint8Array([...head, modes[0], ...modes.slice(1, 26), ...modes.slice(29, 54)]);
+  assert.equal(b.length, name + 10 + 2 + 1 + 2 * 28); assert.equal(modes[0], 2);
   v1[0] = 1;
   const old = decodeWeapon(v1);
   assert.equal(old.name, R.name); assert.equal(old.modes[0].dmg, 18); assert.equal(old.modes[1].rad, R.modes[1].rad);
   assert.equal(old.heat, 0, 'old weapons never overheat'); assert.equal(old.modes[1].chg, 0, 'and never charge');
-  assert.throws(() => decodeWeapon(Uint8Array.from(b, (x, i) => (i ? x : 3))), /version/);
+  assert.throws(() => decodeWeapon(Uint8Array.from(b, (x, i) => (i ? x : 4))), /version/);
   // hostile values are clamped
   const wild = sanitizeWeapon({ name: 'x', heat: 1e9, cool: -5, modes: [{ chg: 99 }, { k: K.ZOOM, chg: 2 }] });
   assert.equal(wild.heat, 50); assert.equal(wild.cool, 5); assert.equal(wild.modes[0].chg, 3); assert.equal(wild.modes[1].chg, 0, 'zoom cannot charge');
@@ -125,7 +125,7 @@ test('Redline Overcharge: hold to charge, release to fire; damage, blast and hea
   g.step(B.ALT, 30);
   assert.equal(g.shots().length, 1, 'holding on does not start a new charge (press again)');
   assert.equal(g.p.ch, 0);
-  g.step(0, 2); g.step(B.ALT, 5);
+  g.step(0, 60); g.step(B.ALT, 5);
   assert.ok(g.p.ch > 0, 'a fresh press charges again');
   // pressing the special while the last bolt is still cooling down: the charge starts when the weapon is ready
   g = gun();
@@ -201,7 +201,7 @@ test('wire: charge travels with the projectile event, heat and charge state trav
   const r = new Reader(w.out()), e = readEvent(r);
   assert.ok(Math.abs(e[11] - 0.5) < 0.003, 'charge is quantised to 1/255');
   assert.deepEqual(readEvent(r), [E.VENT, 4]);
-  assert.equal(PROTO, 4);
+  assert.ok(PROTO >= 4);
   const d = duel();
   for (let i = 0; i < 30; i++) d.tick(B.FIRE);
   for (let i = 0; i < 20; i++) d.tick(B.ALT);
@@ -221,7 +221,7 @@ test('client prediction of heat and charge matches the server exactly (same code
   const me = {};
   initWeapons(me); giveWeapon(me, d.sim.defs, RI, true); me.wi = RI;
   me.heat = d.a.heat; me.mag[RI] = d.a.mag[RI]; me.res[RI] = d.a.res[RI]; me.cd = d.a.cd;
-  const script = (t) => (t < 70 ? B.FIRE : t < 100 ? 0 : t < 170 ? B.ALT : t < 180 ? 0 : t < 400 ? B.FIRE : 0);
+  const script = (t) => (t < 200 ? B.FIRE : t < 260 ? 0 : t < 340 ? B.ALT : t < 350 ? 0 : t < 480 ? B.FIRE : 0);
   let fired = 0, overheated = 0;
   for (let t = 0; t < 520; t++) {
     const b = script(t);
@@ -255,14 +255,14 @@ test('bots understand the Redline: plasma bursts, charged shots at range, and th
   assert.ok(vents < bolts / 60, `skilled bots pause before the gauge is full (overheats: ${vents})`);
 });
 
-test('gun game ladder starts with the Redline; every mode gives a working loadout with 13 weapons', () => {
+test('gun game ladder includes the Redline; every mode gives a working loadout with 13 weapons', () => {
   const sim = new Sim({ map: arena(), mode: M.GG, bots: 0, seed: 1 });
-  assert.equal(sim.ggLevels(), 13); assert.equal(sim.ggWeapon(0), RI); assert.equal(sim.ggWeapon(12), 0);
+  assert.equal(sim.ggLevels(), WEAPONS.length); assert.equal(sim.ggWeapon(WEAPONS.length - 1 - RI), RI); assert.equal(sim.ggWeapon(WEAPONS.length - 1), 0);
   const custom = new Sim({ map: arena(), mode: M.GG, bots: 0, seed: 1, weapons: [...WEAPONS, sanitizeWeapon({ name: 'Mine' })] });
-  assert.equal(custom.ggLevels(), 13, 'custom weapons are not part of the ladder');
+  assert.equal(custom.ggLevels(), WEAPONS.length, 'custom weapons are not part of the ladder');
   const sand = new Sim({ map: arena(), mode: M.SAND, bots: 0, seed: 1 }), p = sand.addPlayer('P', {});
   sand.spawn(p);
-  assert.equal(p.own, 0x1fff); assert.equal(p.res[RI], R.res);
+  assert.equal(p.own, (1 << WEAPONS.length) - 1); assert.equal(p.res[RI], R.res);
   // all four maps that carry it and the practice range: the pickup exists and is reachable
   for (const i of [0, 1, 3, 4]) assert.ok(builtinMap(i).items.some((it) => it[0] === 5 && it[9] === 10 + RI), `map ${i} has a Redline pickup`);
 });

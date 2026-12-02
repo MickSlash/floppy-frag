@@ -129,7 +129,7 @@ try {
     await pump([A, B], 2500);
     let a = await state(A), b = await state(B);
     c.ok(a.map === 'Alice Arena' && b.map === 'Alice Arena', 'both clients play on the custom map');
-    c.ok(a.defs === 13 && b.defs === 13 && b.lastDef.name === 'Duck Hose' && b.lastDef.modes[0].ps === 3 && b.lastDef.modes[0].bnc === 3, 'the custom weapon reached the other client intact');
+    c.ok(a.defs === 15 && b.defs === 15 && b.lastDef.name === 'Duck Hose' && b.lastDef.modes[0].ps === 3 && b.lastDef.modes[0].bnc === 3, 'the custom weapon reached the other client intact');
     c.eq(a.ents.length, 4, 'two humans + two bots = four players');
     c.ok(b.ents.find((e) => e.name === 'Alice' && !e.bot) && a.ents.find((e) => e.name === 'Bob' && !e.bot), 'each client sees the other human');
     // Bob's interpolated view of Alice must track where Alice really is (100-150 ms behind)
@@ -138,12 +138,12 @@ try {
     const seenA = b.ents.find((e) => e.name === 'Alice'), gap = Math.hypot(seenA.x - a.me.x, seenA.z - a.me.z);
     c.ok(gap < 2.5, `Bob's view of Alice follows her real position (${gap.toFixed(2)} m apart incl. interpolation delay)`);
     // fire the custom weapon in the match
-    await A.evaluate(() => { window.FF.game.wantW = 12; });
+    await A.evaluate(() => { window.FF.game.wantW = 14; });
     await pump([A, B], 600);
     await A.evaluate(() => { window.FF.input.mb = 1; });
     await pump([A, B], 1500);
     a = await state(A);
-    c.ok(a.me.wi !== 12 || a.me.mag < 30, 'server-authoritative ammo: firing consumed ammunition (or the weapon is not owned in this mode)');
+    c.ok(a.me.wi !== 14 || a.me.mag < 30, 'server-authoritative ammo: firing consumed ammunition (or the weapon is not owned in this mode)');
     await A.evaluate(() => { window.FF.input.mb = 0; });
 
     // --- disconnection and reconnection: Bob's socket dies, a bot keeps his slot, he comes back with the same id

@@ -3,6 +3,7 @@
 import { T, DX, DZ, PK } from '../shared/defs.js';
 import { THEMES } from '../shared/maps.js';
 import { MB, hsl, rgb, m4, trs } from './gl.js';
+import { rng } from '../shared/util.js';
 
 const GREY = [0.32, 0.34, 0.4], DARK = [0.13, 0.14, 0.18], WHITE = [0.95, 0.95, 0.92], METAL = [0.72, 0.75, 0.8];
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
@@ -120,11 +121,11 @@ export function floppyParts(hue, mob, team) {
 /** Colours used by a weapon (also by its projectiles, tracers and particles). */
 export function weaponColors(def) {
   // the Redline body (8) carries energy cells in the complementary colour: red hull, cyan plasma
-  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : 0)) % 360, 0.95, 0.65) };
+  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : def.body === 9 ? 25 : 0)) % 360, 0.95, 0.65) };
 }
 
 /** Length from grip to muzzle for each body shape (before size scaling). */
-const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93];
+const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16];
 export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 
 /**
@@ -132,8 +133,9 @@ export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
  * grip at the origin. Built-in and editor-made weapons use exactly the same generator.
  */
 export function weaponMesh(def, lod = 0, part = 0) {
-  if (def.body === 8) return redline(def, lod, part);
-  if (part === 2) return null;
+  if (def.body === 8) return part > 2 ? null : redline(def, lod, part);
+  if (def.body === 9) return arcx(def, lod, part);
+  if (part >= 2) return null;
   const { main, acc, glow } = weaponColors(def), m = new MB(), s = m4();
   trs(s, 0, 0, 0, 0, 0, 0, def.size);
   m.at(s);
@@ -244,6 +246,77 @@ function redline(def, lod, part) {
   return m.data();
 }
 
+/**
+ * ARC-X Emerald Storm energy crossbow (weapon body 9), after the author's concept drawing: long open
+ * frame made of an upper and a lower beam, rectangular rear grip, two energy cells hanging in the gap,
+ * and the big forward arc with a glowing arrow tip.
+ *   lod 0 full / 1 simplified;  part 0 everything, 1 hull, 2 energy cells (incl. the arc's inner glow),
+ *   3-5 three alternative lightning shapes inside the arc (swapped every few frames = animated electricity)
+ */
+function arcx(def, lod, part) {
+  const c = weaponColors(def), EM = mul(c.main, 0.62), GR = hsl((def.hue + 345) % 360, 0.8, 0.5), IV = [0.93, 0.86, 0.72], GL = c.glow, m = new MB(), s = m4();
+  trs(s, 0.11 * def.size, 0.08 * def.size, 0, 0, 0, 0, def.size);        // the hand holds the rear grip
+  m.at(s);
+  const hull = part === 0 || part === 1, cells = part === 0 || part === 2;
+  const B = (x0, y0, x1, y1, z, col, e) => m.box(x0, y0, -z, x1 - x0, y1 - y0, z * 2, col, e);
+  const CX = 0.7, RO = 0.3, RI = 0.245, N = lod ? 4 : 6;                 // arc centre, outer / inner radius, segments
+  const arc = (a, r) => [CX + Math.cos(a) * r * 1.08, Math.sin(a) * r];
+  if (part >= 3) {
+    // a jagged bolt from the top of the arc through the emitter to the bottom
+    const r = rng(part * 7919 + 13), J = () => (r() - 0.5) * 0.07;
+    let p = arc(1.45, RI);
+    for (const q of [[CX + 0.1 + J(), 0.13 + J()], [CX + 0.02 + J(), 0.03 + J()], [CX + 0.12 + J(), -0.08 + J()], arc(-1.45, RI)]) {
+      const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * 0.006, ny = dx / l * 0.006;
+      prism(m, [[p[0] - nx, p[1] - ny], [q[0] - nx, q[1] - ny], [q[0] + nx, q[1] + ny], [p[0] + nx, p[1] + ny]], -0.005, 0.005, GL, 1);
+      p = q;
+    }
+    return m.data();
+  }
+  if (hull) {
+    // upper beam: ivory rail with an emerald cover; lower beam: ivory with green slashes
+    B(-0.02, 0.105, 0.6, 0.14, 0.035, IV); B(0.16, 0.14, 0.6, 0.168, 0.03, EM); B(0.42, 0.14, 0.6, 0.172, 0.032, GR);
+    prism(m, [[0.0, -0.13], [0.5, -0.13], [0.54, -0.1], [0.54, -0.075], [0.06, -0.075], [0.0, -0.1]], -0.03, 0.03, IV);
+    // rear grip block: dark grip inside an emerald + ivory frame
+    B(-0.2, -0.2, -0.09, 0.02, 0.028, DARK); B(-0.09, -0.21, -0.03, 0.06, 0.03, EM); B(-0.23, -0.235, -0.03, -0.2, 0.03, IV);
+    B(-0.2, 0.02, 0.02, 0.105, 0.036, IV); B(-0.24, 0.105, -0.06, 0.15, 0.034, GR);
+    // sight block on top
+    B(0.0, 0.14, 0.16, 0.19, 0.026, GR); B(0.03, 0.19, 0.2, 0.225, 0.022, EM);
+    // front housing between the beams and the arc
+    prism(m, [[0.52, -0.075], [0.66, -0.05], [0.7, 0.0], [0.66, 0.085], [0.52, 0.105]], -0.04, 0.04, IV);
+    B(0.47, -0.02, 0.53, 0.06, 0.034, DARK);
+    if (!lod) {
+      B(0.24, -0.132, 0.3, -0.073, 0.031, GR); B(0.31, -0.132, 0.35, -0.073, 0.031, GR);       // slashes on the lower beam
+      B(0.5, -0.19, 0.56, -0.1, 0.026, EM); B(-0.17, -0.02, -0.03, 0.02, 0.038, EM);
+    }
+    // two energy cells hanging in the open frame (struts + housings)
+    for (const x of lod ? [0.3] : [0.19, 0.4]) { B(x + 0.015, 0.04, x + 0.035, 0.105, 0.012, IV); B(x - 0.012, -0.035, x + 0.062, 0.045, 0.034, x < 0.3 ? EM : IV); }
+    // the big forward arc: alternating ivory / green segments, plus the two rear stubs
+    for (let i = 0; i < N; i++) {
+      const a0 = Math.PI / 2 - (i / N) * Math.PI, a1 = Math.PI / 2 - ((i + 1) / N) * Math.PI;
+      prism(m, [arc(a0, RI), arc(a1, RI), arc(a1, RO), arc(a0, RO)], -0.028, 0.028, i % 2 ? GR : IV);
+    }
+    for (const k of [1, -1]) { B(CX - 0.05, k > 0 ? 0.2 : -0.31, CX + 0.005, k > 0 ? 0.31 : -0.2, 0.03, DARK); B(CX - 0.06, k > 0 ? 0.1 : -0.21, CX - 0.02, k > 0 ? 0.21 : -0.1, 0.022, GR); }
+    // arrow tip
+    prism(m, [[CX + 0.26, -0.085], [CX + 0.4, 0], [CX + 0.26, 0.085]], -0.03, 0.03, GR);
+    B(CX + 0.2, -0.06, CX + 0.27, 0.06, 0.034, EM);
+  }
+  if (cells) {
+    for (const x of lod ? [0.3] : [0.19, 0.4]) for (let i = 0; i < 3; i++) B(x, -0.022 + i * 0.022, x + 0.05, -0.01 + i * 0.022, 0.0355, GL, 1);   // cell bars
+    for (let i = 0; i < N; i++) {                                                                                                       // inner glow of the arc
+      const a0 = Math.PI / 2 - (i / N) * Math.PI, a1 = Math.PI / 2 - ((i + 1) / N) * Math.PI;
+      prism(m, [arc(a0, RI - 0.02), arc(a1, RI - 0.02), arc(a1, RI), arc(a0, RI)], -0.016, 0.016, GL, 1);
+    }
+    prism(m, [[CX + 0.285, -0.045], [CX + 0.355, 0], [CX + 0.285, 0.045]], -0.0315, 0.0315, GL, 1);                                      // glowing triangle in the tip
+    B(0.56, 0.0, 0.66, 0.03, 0.0415, GL, 1);                                                                                             // housing light
+    if (!lod) {
+      B(-0.21, 0.12, -0.09, 0.136, 0.0355, GL, 1); B(0.02, 0.2, 0.17, 0.214, 0.0235, GL, 1);
+      for (let i = 0; i < 3; i++) B(0.3 + i * 0.03, 0.147, 0.318 + i * 0.03, 0.163, 0.0315, GL, 1);
+      B(0.1, -0.085, 0.22, -0.073, 0.0315, GL, 1);
+    }
+  }
+  return m.data();
+}
+
 /** Projectile looks (unit size, +X forward); colour comes from the weapon. */
 export function projMesh(ps, def) {
   const { main, glow } = weaponColors(def), m = new MB();
@@ -253,7 +326,7 @@ export function projMesh(ps, def) {
     case 3: { const Y = [1, 0.85, 0.1]; m.ball(0, 0, 0, 0.55, 0.42, 0.42, Y, 0.1, 7); m.ball(0.38, 0.42, 0, 0.3, 0.28, 0.28, Y, 0.1, 6); m.cyl(0.72, 0.38, 0, 0.13, 0.06, 0.24, 4, [1, 0.45, 0.1], 0, 'x'); m.cyl(-0.5, 0.15, 0, 0.2, 0, 0.3, 4, Y, 0, 'x'); for (const z of [-0.2, 0.2]) m.cbox(0.5, 0.5, z, 0.08, 0.08, 0.08, DARK); break; }
     case 4: m.ball(0, 0, 0, 0.5, 0.5, 0.5, glow, 1, 6); break;
     case 5: m.cyl(0, 0, 0, 0.55, 0.55, 0.16, 8, DARK); m.cyl(0, 0.1, 0, 0.2, 0.2, 0.06, 6, glow, 1); break;
-    case 6: m.ball(0, 0, 0, 0.42, 0.42, 0.42, [0.5, 0.2, 0.9], 1, 6); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1, 'z'); break;
+    case 6: m.ball(0, 0, 0, 0.42, 0.42, 0.42, mul(glow, 0.7), 1, 6); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1, 'z'); break;
     case 7: m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'x'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, main, 1, 'y'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'z'); break;
     default: m.ball(0, 0, 0, 0.5, 0.5, 0.5, main, 0.7, 6);
   }

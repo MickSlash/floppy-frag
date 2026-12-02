@@ -2,7 +2,7 @@
 // name tags, damage and sound direction indicators, scoreboard and the optional diagnostics panel.
 // Information is never carried by colour alone: enemies get a triangle, allies a circle.
 import { M, PK, PHASE, MOD_NAMES } from '../shared/defs.js';
-import { WEAPONS, MIN_CHARGE } from '../shared/weapons.js';
+import { WEAPONS, MIN_CHARGE, perfectWindow } from '../shared/weapons.js';
 import { project } from './gl.js';
 import { weaponColors } from './models.js';
 import { t } from './i18n.js';
@@ -138,10 +138,17 @@ export class Hud {
       if (game.chK > 0) {
         const k = game.chK, r = 26 * u;
         g.lineWidth = 5 * u; g.strokeStyle = 'rgba(10,10,20,.55)'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
-        g.strokeStyle = k >= 1 ? '#fff' : k >= MIN_CHARGE ? '#55e0ff' : '#8a93b8';
+        const cm = def.modes[me.chm], win = cm && cm.pc && me.ch >= cm.chg && me.ch <= cm.chg + perfectWindow(me);
+        g.strokeStyle = win ? '#b8ffd9' : k >= 1 ? '#fff' : k >= MIN_CHARGE ? '#55e0ff' : '#8a93b8';
         g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); g.stroke();
+        if (cm && cm.pc) {
+          // perfect charge: a marker at the top of the ring, and a second ring that pulses while the window is open
+          this.text(win ? '◆' : '◇', cx, cy - r - 6 * u, 16, win ? '#b8ffd9' : '#cfd3e0', 'center');
+          if (win) { g.lineWidth = 3 * u; g.strokeStyle = '#b8ffd9'; g.beginPath(); g.arc(cx, cy, r + (8 + 3 * Math.sin(now * 30)) * u, 0, 7); g.stroke(); }
+        }
       }
     }
+    if (game.perfT > 0) { g.globalAlpha = Math.min(1, game.perfT * 2); this.text('◆ ' + t('perfect'), cx, cy - 58 * u, 24 * (game.perfT > 1.3 ? 1 + (game.perfT - 1.3) * 1.5 : 1), '#b8ffd9', 'center'); g.globalAlpha = 1; }
     if (game.hitT > 0) {
       const k = game.hitT / 0.22, r = (game.hitKill ? 22 : 14) * u * (1.3 - k * 0.3);
       g.strokeStyle = game.hitKill ? ECOL : game.hitHead ? '#ffd84a' : '#fff'; g.lineWidth = (game.hitKill ? 5 : 3) * u; g.globalAlpha = k;

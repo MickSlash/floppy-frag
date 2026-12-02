@@ -9,7 +9,7 @@ src/shared/   simulation: identical code in the browser, on the server and in th
   defs.js       constants: item types, buttons, modes, modifiers, events, message ids
   util.js       seeded RNG, binary Writer/Reader, base64url, name cleaning
   world.js      level collision (boxes + ramps), character movement, ray casts, doors
-  weapons.js    weapon schema, the 12 built-ins, validation + power budget, codes, weapon state machine
+  weapons.js    weapon schema, the 14 built-ins, validation + power budget, codes, weapon state machine
   maps.js       themes, the 6 maps (as recipes), seeded arena generator, binary map format + codes
   nav.js        automatic bot navigation graph, A*, map validity/reachability check
   sim.js        authoritative match: players, shooting, projectiles, pickups, modes, modifiers

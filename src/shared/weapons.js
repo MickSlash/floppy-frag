@@ -9,7 +9,9 @@ export const K = { HIT: 0, PROJ: 1, BEAM: 2, CONE: 3, ZOOM: 4 };
 export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16 };
 /** Projectile looks. */
 export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7 };
-export const BODIES = 9, PARTS = 12, FXS = 8;
+/** Damage multiplier of a perfect charge. */
+export const PERFECT_BONUS = 1.25;
+export const BODIES = 10, PARTS = 12, FXS = 8;
 
 // Per-mode numeric fields: [key, min, max, wire scale, default]. Wire value = round(v * scale) in one byte.
 const MF = [
@@ -22,6 +24,9 @@ const MF = [
   ['sw', 0, 4, 1, 1], ['sf0', 3, 250, 1, 60], ['sf1', 1, 250, 1, 10], ['sd', 0.03, 1.5, 100, 0.15], ['sn', 0, 1, 100, 0.3],
   // hold-to-charge time in seconds (0 = fires at once); a charged shot scales damage, blast and size with the charge
   ['chg', 0, 3, 10, 0],
+  // chain: a hit arcs on to this many further enemies nearby (each jump weaker); pc: 1 = releasing the charge
+  // just as it becomes full is a "perfect charge" with a damage bonus
+  ['chain', 0, 3, 1, 0], ['pc', 0, 1, 1, 0],
 ];
 
 function mode(o) {
@@ -38,7 +43,7 @@ function sanMode(o, alt, mag) {
     m[k] = Math.round(clamp(v, lo, hi) * sc) / sc + 0;   // snap to wire precision so codes round-trip exactly
   }
   if (m.k === K.ZOOM && !alt) m.k = K.HIT;
-  if (m.k === K.ZOOM) m.chg = 0;
+  if (m.k === K.ZOOM) { m.chg = 0; m.chain = 0; m.pc = 0; }
   m.cost = Math.min(m.cost, mag);                  // a shot cannot cost more than the magazine (clamp BEFORE the budget, which divides by cost)
   if (m.knock < 0 && m.k !== K.PROJ && m.k !== K.CONE) m.knock = 0;
   // Power budget: keeps custom weapons absurd but playable (no instant-kill machine guns).
@@ -46,7 +51,9 @@ function sanMode(o, alt, mag) {
     if (m.k === K.CONE) m.rad = 0;                              // shove blasts never explode
     const boom = 1 + m.rad / 3;                                 // explosions count for every kind that can cause them
     const rate = m.chg ? Math.min(m.rate, 1 / m.chg) : m.rate;   // a charged mode cannot fire faster than it charges
-    const power = m.dmg * m.n * rate * boom / m.cost * (m.k === K.BEAM ? 1.6 : 1);
+    if (m.k === K.CONE) m.chain = 0;
+    if (!m.chg) m.pc = 0;
+    const power = m.dmg * m.n * rate * boom * (1 + 0.45 * m.chain) * (m.pc ? PERFECT_BONUS : 1) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
     if (power > 420.0001) m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
   }
   return m;
@@ -59,7 +66,7 @@ export function sanitizeWeapon(o) {
   const mag = Math.round(num(o.mag, 1, 200, 10));
   const m0 = sanMode(o.modes && o.modes[0], false, mag), m1 = sanMode(o.modes && o.modes[1], true, mag);
   return {
-    name: cleanName(o.name, 18) || 'Thing',
+    name: cleanName(o.name, 20) || 'Thing',
     hue: Math.round(num(o.hue, 0, 359, 200)),
     body: Math.round(num(o.body, 0, BODIES - 1, 0)),
     size: Math.round(num(o.size, 0.5, 1.8, 1) * 20) / 20,
@@ -74,7 +81,8 @@ export function sanitizeWeapon(o) {
   };
 }
 
-const VER = 2;                                    // version 1 (no charge / heat) is still accepted
+const VER = 3;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge)
+const SINCE = { chg: 2, chain: 3, pc: 3 };        // weapon format version that introduced each mode field
 export function encodeWeapon(d) {
   d = sanitizeWeapon(d);
   const w = new Writer(96);
@@ -88,14 +96,14 @@ export function encodeWeapon(d) {
 export function decodeWeapon(u8) {
   const r = new Reader(u8);
   const ver = r.u8();
-  if (ver !== 1 && ver !== VER) throw new Error('bad weapon version');
+  if (ver < 1 || ver > VER) throw new Error('bad weapon version');
   const d = { name: r.str(), hue: r.u16(), body: r.u8(), size: r.u8() / 20, parts: r.u16(), mag: r.u8(), res: r.u16(), reload: r.u8() / 10, modes: [] };
   if (ver > 1) { d.heat = r.u8() / 2; d.cool = r.u8(); }
   const n = r.u8();
   if (n < 1 || n > 2) throw new Error('bad mode count');
   for (let i = 0; i < n; i++) {
     const m = {};
-    for (const [k, , , sc] of MF) if (ver > 1 || k !== 'chg') m[k] = (k === 'knock' ? r.i8() : r.u8()) / sc;
+    for (const [k, , , sc] of MF) if (ver >= (SINCE[k] || 1)) m[k] = (k === 'knock' ? r.i8() : r.u8()) / sc;
     d.modes.push(m);
   }
   return sanitizeWeapon(d);
@@ -164,8 +172,14 @@ export const WEAPONS = [
     { k: 1, dmg: 18, rate: 8, spread: 1.1, spd: 62, life: 3, ps: 4, psz: 0.2, rec: 0.5, sw: 2, sf0: 150, sf1: 34, sd: 0.11, sn: 0.12, fx: 4 },
     { k: 1, dmg: 75, rate: 1.2, spd: 36, life: 4, rad: 3.6, knock: 13, cost: 6, chg: 1.1, ps: 4, psz: 0.65, rec: 4.5, auto: 0, sw: 0, sf0: 24, sf1: 110, sd: 0.5, sn: 0.15, fx: 4 },
     { heat: 5, cool: 40 }),
+  // 13 ARC-X Emerald Storm: energy crossbow. Accurate arc bolts that jump to up to three more enemies;
+  //    alt "Emerald Vortex": hold to charge a slow ball that drags enemies in, then bursts. Releasing right
+  //    as the charge fills is a Perfect Charge.
+  W('ARC-X Emerald Storm', 140, 9, 1, 0, 8, 40, 2.2,
+    { k: 1, dmg: 35, rate: 1.7, spread: 0.3, spd: 75, life: 3, chain: 3, ps: 7, psz: 0.22, rec: 0.9, auto: 1, sw: 3, sf0: 190, sf1: 55, sd: 0.16, sn: 0.22, fx: 6 },
+    { k: 1, dmg: 48, rate: 1, spd: 9, life: 2.4, rad: 4.6, knock: 7, cost: 3, chg: 1.5, pc: 1, flags: F.PULL, ps: 6, psz: 0.6, rec: 3, auto: 0, sw: 0, sf0: 16, sf1: 70, sd: 0.7, sn: 0.3, fx: 7 }),
 ];
-export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12 };
+export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13 };
 
 const SYL = ['Zap', 'Bonk', 'Fizz', 'Wob', 'Plop', 'Zing', 'Mega', 'Snug', 'Blorp', 'Hyper', 'Tiny', 'Disco', 'Turbo', 'Soggy', 'Kazoo'];
 const NOUN = ['inator', ' Blaster', ' Flinger', ' Noodle', ' Tickler', ' Popper', ' Whacker', ' Tooter', ' 3000', ' Spitter', ' Yeeter'];
@@ -188,6 +202,7 @@ export function randomWeapon(seed) {
     knock: r() < 0.2 ? -R(5, 15) : R(0, 14),
     self: r() < 0.2 ? R(4, 14) : 0,
     life: R(1.5, 5),
+    chain: r() < 0.15 ? 1 + ((r() * 3) | 0) : 0,
     flags: (r() < 0.2 ? F.HOMING : 0) | (r() < 0.12 ? F.PULL : 0) | (r() < 0.12 ? F.STICKY | F.PROX : 0) | (r() < 0.3 ? F.NOIMPACT : 0),
     ps: (r() * 8) | 0, psz: R(0.15, 0.9), auto: rate > 3 ? 1 : 0, rec: R(0.3, 4), fx: (r() * FXS) | 0,
     sw: (r() * 5) | 0, sf0: R(8, 200), sf1: R(3, 200), sd: R(0.05, 0.5), sn: r() * 0.8,
@@ -224,6 +239,8 @@ export function giveWeapon(p, defs, i, full) {
 export const MIN_CHARGE = 0.25;
 /** A full charge is released automatically after being held this many extra seconds. */
 export const HOLD_CHARGE = 0.8;
+/** Damage multiplier of a perfect charge, and how long after "full" the perfect window stays open (seconds). */
+export const perfectWindow = (p) => (p.assist >= 2 ? 0.55 : 0.28);   // Easy Fun gets a wider window
 /** An overheated weapon works again once the gauge has fallen to this value. */
 export const HEAT_OK = 45;
 
@@ -287,7 +304,9 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
     if (!ready || !m || !m.chg) p.ch = 0;
     else if (held && p.ch < m.chg + HOLD_CHARGE) p.ch += dt;
     else {
-      const k = Math.min(1, p.ch / m.chg);
+      // perfect-charge modes: exactly 1 means "released inside the perfect window"; a late release is a normal full shot
+      let k = Math.min(1, p.ch / m.chg);
+      if (m.pc && k >= 1 && p.ch > m.chg + perfectWindow(p)) k = 0.99;
       p.ch = 0;
       if (held) lock = 4;
       if (k >= MIN_CHARGE && p.mag[i] >= m.cost) shoot(m, p.chm, k);
@@ -306,7 +325,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
 /** Rough usefulness of a weapon at a given distance: lets bots handle custom weapons they never saw. */
 export function weaponScore(d, dist) {
   const m = d.modes[0];
-  let s = m.dmg * m.n * m.rate + 0.6 * m.dmg * m.n;            // sustained damage plus burst
+  let s = (m.dmg * m.n * m.rate + 0.6 * m.dmg * m.n) * (1 + 0.25 * m.chain);   // sustained damage plus burst (chains hit more people)
   if (m.k === K.CONE) return dist < m.spd ? 60 : 1;
   if (m.k === K.PROJ) {
     s *= clamp(1.6 - dist / (m.spd * 0.9), 0.25, 1.2);           // slow projectiles are bad at range

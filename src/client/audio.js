@@ -112,6 +112,7 @@ export class Sound {
       case 'overheat': T({ w: 4, f0: 2000, f1: 500, d: 0.9, v: 0.5, bp: 1, q: 0.6 }); T({ w: 1, f0: 700, f1: 180, d: 0.3, v: 0.25 }); T({ w: 1, f0: 700, f1: 180, d: 0.3, v: 0.25, t: 0.32 }); break;
       case 'cooled': T({ w: 0, f0: 600, f1: 1200, d: 0.12, v: 0.25 }); T({ w: 3, f0: 1500, f1: 1500, d: 0.1, v: 0.2, t: 0.1 }); break;
       case 'inspect': T({ w: 4, f0: 400, f1: 1200, d: 0.12, v: 0.15, bp: 1 }); break;
+      case 'perfect': [784, 1047, 1568].forEach((f, i) => T({ w: 3, f0: f, f1: f, d: 0.16, v: 0.3, t: i * 0.05 })); T({ w: 0, f0: 2093, f1: 2093, d: 0.35, v: 0.2, t: 0.15 }); break;
       case 'empty': T({ w: 1, f0: 1200, f1: 1100, d: 0.025, v: 0.15 }); break;
       case 'switch': T({ w: 4, f0: 300, f1: 700, d: 0.05, v: 0.2, bp: 1 }); break;
       case 'bounce': T({ w: 3, f0: 700 * k, f1: 350 * k, d: 0.07, v: 0.22 }); break;
