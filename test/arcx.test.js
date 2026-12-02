@@ -31,9 +31,9 @@ const fireOnce = (t) => { t.tick(B.FIRE); for (let i = 0; i < 40; i++) t.tick(0)
 test('ARC-X is the 14th built-in: accurate arc bolts that chain, and a charged vortex with a perfect-charge window', () => {
   assert.equal(WEAPONS.length, 14); assert.equal(AI, 13); assert.equal(A.name, 'ARC-X Emerald Storm'); assert.equal(A.body, 9);
   const [a, b] = A.modes;
-  assert.equal(a.dmg, 35); assert.equal(A.mag, 8); assert.equal(A.reload, 2.2); assert.equal(a.chain, 3);
-  assert.ok(a.spread <= 0.5 && a.rec <= 1 && a.rate >= 1.2 && a.rate <= 2.5, 'accurate, gentle, medium-slow');
-  assert.equal(b.chg, 1.5); assert.equal(b.pc, 1); assert.ok(b.flags & F.PULL, 'the vortex pulls'); assert.ok(b.spd <= 12 && b.rad >= 3.5, 'slow and wide');
+  assert.equal(a.dmg, 40); assert.equal(A.mag, 10); assert.equal(A.reload, 1.9); assert.equal(a.chain, 3);
+  assert.ok(a.spread <= 0.5 && a.rec <= 1 && a.rate >= 1.2 && a.rate <= 3, 'accurate, gentle, medium rate');
+  assert.equal(b.chg, 1.2); assert.equal(b.pc, 1); assert.ok(b.flags & F.PULL, 'the vortex pulls'); assert.ok(b.spd <= 12 && b.rad >= 3.5, 'slow and wide');
   assert.equal(A.heat, 0, 'unlike the Redline it never overheats');
   assert.deepEqual(sanitizeWeapon(A), A); assert.deepEqual(weaponFromCode(weaponCode(A)), A);
 });
@@ -64,7 +64,7 @@ test('arc bolt: the hit jumps to up to three more enemies, nearest first, each j
   fireOnce(t);
   const hits = t.hits();
   assert.deepEqual(hits.map((e) => e[1]), [t.v[0].id, t.v[1].id, t.v[2].id, t.v[3].id], 'victim, then three jumps along the line; the fifth robot is spared');
-  assert.deepEqual(hits.map((e) => e[3]), [35, 21, 13, 8], 'damage 35, then x0.6 per jump');
+  assert.deepEqual(hits.map((e) => e[3]), [40, 24, 14, 9], 'damage 40, then x0.6 per jump');
   assert.equal(CHAIN_KEEP, 0.6);
   assert.ok(hits.every((e) => e[2] === t.s.id), 'all credited to the shooter (four hit markers)');
   assert.equal(t.v[4].hp, 100);

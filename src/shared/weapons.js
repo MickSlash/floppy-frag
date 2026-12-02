@@ -175,9 +175,9 @@ export const WEAPONS = [
   // 13 ARC-X Emerald Storm: energy crossbow. Accurate arc bolts that jump to up to three more enemies;
   //    alt "Emerald Vortex": hold to charge a slow ball that drags enemies in, then bursts. Releasing right
   //    as the charge fills is a Perfect Charge.
-  W('ARC-X Emerald Storm', 140, 9, 1, 0, 8, 40, 2.2,
-    { k: 1, dmg: 35, rate: 1.7, spread: 0.3, spd: 75, life: 3, chain: 3, ps: 7, psz: 0.22, rec: 0.9, auto: 1, sw: 3, sf0: 190, sf1: 55, sd: 0.16, sn: 0.22, fx: 6 },
-    { k: 1, dmg: 48, rate: 1, spd: 9, life: 2.4, rad: 4.6, knock: 7, cost: 3, chg: 1.5, pc: 1, flags: F.PULL, ps: 6, psz: 0.6, rec: 3, auto: 0, sw: 0, sf0: 16, sf1: 70, sd: 0.7, sn: 0.3, fx: 7 }),
+  W('ARC-X Emerald Storm', 140, 9, 1, 0, 10, 50, 1.9,
+    { k: 1, dmg: 40, rate: 2.3, spread: 0.3, spd: 90, life: 3, chain: 3, ps: 7, psz: 0.22, rec: 0.9, auto: 1, sw: 3, sf0: 190, sf1: 55, sd: 0.16, sn: 0.22, fx: 6 },
+    { k: 1, dmg: 60, rate: 1, spd: 9, life: 2.4, rad: 4.6, knock: 7, cost: 3, chg: 1.2, pc: 1, flags: F.PULL, ps: 6, psz: 0.6, rec: 3, auto: 0, sw: 0, sf0: 16, sf1: 70, sd: 0.7, sn: 0.3, fx: 7 }),
 ];
 export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13 };
 

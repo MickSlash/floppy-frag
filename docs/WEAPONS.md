@@ -10,10 +10,10 @@ change them and reuse their behaviours on any other weapon.
 |---|---|---|
 | Index / slot key | 12 / `3` (second row) | 13 / `4` (second row) |
 | Role | easy, accurate plasma rifle | exotic electric crossbow for groups |
-| Main fire | Plasma Burst: 18 damage, 8 shots/s, fast cyan bolts | Arc Bolt: 35 damage, 1.7 shots/s, chains to 3 more enemies |
-| Special fire | Redline Overcharge: hold up to 1.1 s, 75 damage, 3.6 m blast, knockback | Emerald Vortex: hold up to 1.5 s, slow ball that drags enemies in, 48 damage, 4.6 m burst |
+| Main fire | Plasma Burst: 18 damage, 8 shots/s, fast cyan bolts | Arc Bolt: 40 damage, 2.3 shots/s, chains to 3 more enemies |
+| Special fire | Redline Overcharge: hold up to 1.1 s, 75 damage, 3.6 m blast, knockback | Emerald Vortex: hold up to 1.2 s, slow ball that drags enemies in, 60 damage, 4.6 m burst |
 | Signature mechanic | heat gauge and overheating | Perfect Charge |
-| Clip / reload | 30 / 1.8 s | 8 / 2.2 s |
+| Clip / reload | 30 / 1.8 s | 10 / 1.9 s |
 | Model | 696 triangles, 288 simplified | 640 triangles + 3 lightning shapes of 48, 412 simplified |
 | Bytes in the build (model + definition) | 2 317 | 2 446 |
 
@@ -43,7 +43,7 @@ change them and reuse their behaviours on any other weapon.
 ![ARC-X in play](img/arcx.gif)
 
 - **Arc Bolt / chain lightning.** A bolt that hits a player jumps to the nearest other enemy within
-  8 m that it can "see", up to three times, each jump doing 60% of the previous one (35 → 21 → 13 → 8).
+  8 m that it can "see", up to three times, each jump doing 60% of the previous one (40 → 24 → 14 → 9).
   It never passes through walls, never strikes team-mates, spawn-protected players or the shooter.
   Each jump is its own hit (hit marker, damage number) and plays a note higher than the last.
 - **Emerald Vortex.** A slow ball (9 m/s) that pulls enemies within 7 m toward it. While it has

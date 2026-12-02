@@ -167,7 +167,7 @@ try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: alt.x, y: alt.y, id: 1 }] });
     await p.evaluate(() => window.FF.step(50));
     c.ok((await me(p)).ch > 0.5, 'holding the touch button charges the vortex');
-    await p.evaluate(() => window.FF.step(60));
+    await p.evaluate(() => window.FF.step(42));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await p.evaluate(() => window.FF.step(3));
     const s = await me(p);
