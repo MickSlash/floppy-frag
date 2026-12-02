@@ -1,5 +1,5 @@
 // Draws the app icon (a floppy disk) with code and writes the PNG sizes iOS wants. No image files in the repo.
-//   node tools/mkicon.mjs <output-folder>
+//   node tools/mkicon.mjs <output-folder> [android]
 import { deflateSync, crc32 } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +46,6 @@ function png(n) {
   head.writeUInt32BE(n, 0); head.writeUInt32BE(n, 4); head[8] = 8; head[9] = 2;   // 8-bit RGB, no alpha (iOS icons must be opaque)
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
-const FILES = { 'AppIcon60x60@2x.png': 120, 'AppIcon60x60@3x.png': 180, 'AppIcon76x76~ipad.png': 76, 'AppIcon76x76@2x~ipad.png': 152, 'AppIcon83.5x83.5@2x~ipad.png': 167 };
+const FILES = process.argv[3] === 'android' ? { 'icon.png': 192 } : { 'AppIcon60x60@2x.png': 120, 'AppIcon60x60@3x.png': 180, 'AppIcon76x76~ipad.png': 76, 'AppIcon76x76@2x~ipad.png': 152, 'AppIcon83.5x83.5@2x~ipad.png': 167 };
 for (const [name, size] of Object.entries(FILES)) writeFileSync(join(out, name), png(size));
 console.log(`icons  ${Object.keys(FILES).length} PNG files in ${out}`);

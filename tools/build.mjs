@@ -46,10 +46,12 @@ const clientSize = statSync(join(dist, 'index.html')).size;
     entryPoints: [join(root, 'src/client/main.js')], bundle: true, minify: true, format: 'iife', target: 'es2018',
     write: false, legalComments: 'none', charset: 'utf8', plugins: [glsl],
   });
-  const shim = (await build({ entryPoints: [join(root, 'ios/legacy.js')], minify: true, target: 'es2018', write: false, legalComments: 'none' })).outputFiles[0].text;
-  const pre = `window.FF_SERVER=${JSON.stringify(process.env.FF_SERVER || 'https://floppy-frag.onrender.com')};` + shim;
+  const shim = (await build({ entryPoints: [join(root, 'ios/legacy.js')], minify: true, target: 'es5', write: false, legalComments: 'none' })).outputFiles[0].text;
+  const pre = `window.FF_SERVER=${JSON.stringify(process.env.FF_SERVER || 'https://floppy-frag-eu.onrender.com')};`;
   const esc = (t) => t.replace(/<\/script/g, '<\\/script');
-  writeFileSync(join(dist, 'ios.html'), html.replace('<script>' + js, () => '<script>' + esc(pre) + '</script><script>' + esc(old.outputFiles[0].text)));
+  const page = (first) => html.replace('<script>' + js, () => '<script>' + esc(first + shim) + '</script><script>' + esc(old.outputFiles[0].text));
+  writeFileSync(join(dist, 'legacy.html'), page(''));      // served by the server to old browsers
+  writeFileSync(join(dist, 'app.html'), page(pre));        // bundled inside the iOS and Android apps
 }
 
 const server = await build({

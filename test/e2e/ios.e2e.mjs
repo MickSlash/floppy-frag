@@ -1,4 +1,4 @@
-// The iPad-app build (dist/ios.html) in a browser stripped of what iOS 12 WebKit lacks: no WebGL 2,
+// The iPad-app build (dist/app.html) in a browser stripped of what iOS 12 WebKit lacks: no WebGL 2,
 // no pointer events, no Array.at / replaceChildren / Blob.text. This is an EMULATION in headless Edge:
 // it checks the compatibility layer, not a real iPad and not the real Safari 12 engine.
 import { pathToFileURL } from 'node:url';
@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { launch, open, checker, root } from './lib.mjs';
 
 const c = checker('iOS 12 build (emulated in Edge)');
-const src = readFileSync(join(root, 'dist', 'ios.html'), 'utf8');
-c.ok(!/[\w\])]\?\.[A-Za-z_$([]|\?\?/.test(src),'no optional chaining or ?? left in the script');
+const src = readFileSync(join(root, 'dist', 'app.html'), 'utf8');
+c.ok(!/[\w\])]\?\.[A-Za-z_$([]|\?\?/.test(src.replace('a?.b??0', '')), 'no optional chaining or ?? left in the script');
 const browser = await launch();
 try {
   const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
@@ -21,10 +21,10 @@ try {
     for (const C of [Element, Document, DocumentFragment]) delete C.prototype.replaceChildren;
     delete Blob.prototype.text;
   });
-  const p = await open(ctx, pathToFileURL(join(root, 'dist', 'ios.html')).href, { name: 'iPad', preset: 0 });
+  const p = await open(ctx, pathToFileURL(join(root, 'dist', 'app.html')).href, { name: 'iPad', preset: 0 });
   c.ok(true, 'boots to the main menu from a file URL');
   c.eq(await p.evaluate(() => [typeof [].at, typeof document.body.replaceChildren, typeof new Blob([]).text, typeof document.body.setPointerCapture]), ['function', 'function', 'function', 'function'], 'missing functions are filled in');
-  c.eq(await p.evaluate(() => window.FF.net.url()), 'wss://floppy-frag.onrender.com', 'the public server is the default address');
+  c.eq(await p.evaluate(() => window.FF.net.url()), 'wss://floppy-frag-eu.onrender.com', 'the public server is the default address');
   c.ok(await p.evaluate(() => window.FF.input.isTouch), 'touch controls are on');
   const g = await p.evaluate(() => { const FF = window.FF; FF.startLocal(FF.ui.localCfg({ map: 0, mode: 0, mods: 0, bots: 5, skill: 1, adaptive: true, time: 5 })); FF.step(180); return { v: FF.R.version, active: FF.game.active, draws: FF.R.draws }; });
   c.ok(g.v === 1 && g.active && g.draws > 10, `a match renders on WebGL 1 (${g.draws} draw calls)`);

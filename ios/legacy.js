@@ -2,6 +2,13 @@
 // the game script in the iOS build only; the floppy build does not contain it. Written in ES5 on purpose.
 (function () {
   'use strict';
+  // Engines older than about 2018 cannot even read the game script: say so instead of a blank page.
+  try { new Function('async function f(){for await(var x of[]){}}var o={...{}}'); } catch (e) {
+    document.addEventListener('DOMContentLoaded', function () {
+      document.body.innerHTML = '<p style="font:18px sans-serif;color:#fff;padding:2em;text-align:center">This browser is too old for FLOPPY FRAG.<br>Install an up-to-date Chrome or Firefox (on Android 5+: update "Android System WebView").<br><br>Questo browser è troppo vecchio per FLOPPY FRAG.<br>Installa Chrome o Firefox aggiornati (su Android 5+: aggiorna "Android System WebView").</p>';
+    });
+    return;
+  }
   // Show script errors on screen: there is no console on the device.
   window.addEventListener('error', function (e) {
     var d = document.getElementById('fferr') || document.body.appendChild(document.createElement('pre'));

@@ -29,7 +29,7 @@ jobs:
           cp ios/Info.plist "$APP/Info.plist"
           plutil -lint "$APP/Info.plist"
           printf 'APPL????' > "$APP/PkgInfo"
-          cp dist/ios.html "$APP/index.html"
+          cp dist/app.html "$APP/index.html"
           node tools/mkicon.mjs "$APP"
           codesign --force --sign - --timestamp=none "$APP"
           xcrun vtool -show-build "$APP/FloppyFrag" | grep -E "platform|minos|sdk"

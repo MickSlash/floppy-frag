@@ -308,11 +308,12 @@ export async function startServer(o = {}) {
 
   const self = process.argv[1] ? path.dirname(path.resolve(process.argv[1])) : '.';
   const clientPath = o.clientPath || [path.join(self, 'index.html'), path.join(self, 'INDEX.HTM'), path.join(self, 'index.htm'), path.resolve('dist/index.html')].find((p) => existsSync(p)) || path.join(self, 'index.html');
-  let page = null;
-  function loadPage() {
-    if (page && !o.dev) return page;
-    try { const raw = readFileSync(clientPath); page = { raw, gz: gzipSync(raw, { level: 9 }) }; } catch { page = null; }
-    return page;
+  // '/' is the game; '/legacy.html' is the same game compiled for old browsers (the page redirects there by itself)
+  const pages = {}, files = { '/': clientPath, '/legacy.html': path.join(path.dirname(clientPath), 'legacy.html') };
+  function loadPage(u = '/') {
+    if (pages[u] && !o.dev) return pages[u];
+    try { const raw = readFileSync(files[u]); pages[u] = { raw, gz: gzipSync(raw, { level: 9 }) }; } catch { pages[u] = null; }
+    return pages[u];
   }
   const stats = () => ({ rooms: rooms(), lobbies: lobbies.size, players: players(), tickMs: +tickMs.toFixed(4), uptime: Math.round((Date.now() - t0) / 1000) });
   const server = http.createServer((req, res) => {
@@ -322,8 +323,8 @@ export async function startServer(o = {}) {
         res.writeHead(code, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', ...extra });
         res.end(req.method === 'HEAD' ? undefined : body);
       };
-      if (get && (url === '/' || url === '/index.html')) {
-        const p = loadPage();
+      if (get && (url === '/' || url === '/index.html' || url === '/legacy.html')) {
+        const p = loadPage(url === '/legacy.html' ? url : '/');
         if (!p) return out(404, 'text/plain; charset=utf-8', Buffer.from('client not built (' + clientPath + ')\n'));
         const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
         return out(200, 'text/html; charset=utf-8', gz ? p.gz : p.raw, gz ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : { Vary: 'Accept-Encoding' });
