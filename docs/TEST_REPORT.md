@@ -12,6 +12,8 @@ Everything below was actually executed; nothing is estimated. What was **not** t
 | End-to-end: Redline + ARC-X | `node test/e2e/weapons.e2e.mjs` | **43 checks, 43 passed**, 4 scenarios |
 | End-to-end: Map Editor | `node test/e2e/mapedit.e2e.mjs` | **126 checks, 126 passed** |
 | End-to-end: Weapon Editor | `node test/e2e/wepedit.e2e.mjs` | **113 checks, 113 passed** |
+| Firefox smoke test | `node test/e2e/firefox.mjs` | **13 checks, 13 passed** (Firefox 161, headless, real GPU through ANGLE) |
+| Frame rate, real window | `node test/e2e/perf.mjs --slow` | 200 fps avg, 192+ fps 1% low on all 6 maps (display-limited), see PERFORMANCE.md |
 | Build size gate | `npm run build` | client 246 006 bytes (16.7% of the floppy), budget 1 450 000: pass |
 | Floppy image | `npm run build` | 1 474 560 bytes, FAT12, 3 files read back byte-identical |
 
@@ -80,9 +82,12 @@ back, touch.
 
 - **No physical devices**: no iPhone, iPad, Android phone or tablet; no real touchscreen, gyroscope,
   notch, battery or thermal behaviour.
-- **No Safari and no Firefox.** Only Chromium (Edge) was automated. iOS-specific handling (audio
+- **No Safari.** Chromium (Edge) has the full suites; Firefox has a smoke test only (boot, WebGL 2,
+  all six maps rendering 240 frames with bots, audio calls, a WebSocket to the server, no page errors;
+  screenshot in `img/firefox-gameplay.png`) — nobody has played a match in Firefox by hand, and its
+  mouse look, pointer lock and sound were not exercised. iOS-specific handling (audio
   unlock, missing pointer lock and fullscreen) is implemented from documentation, not verified.
-- **No real GPU frame-rate measurement** in a visible window (see PERFORMANCE.md for how to run it).
+- **Frame rate on slow hardware**: the only real-window measurement is on one fast desktop GPU.
 - **Audio is not verified by ear**: tests only check that sound calls do not fail.
 - **No human playtest**: fun, balance, readability for newcomers and the tutorial's clarity have not
   been judged by people. Bot-versus-bot matches are the only balance evidence.

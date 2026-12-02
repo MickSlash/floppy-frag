@@ -7,8 +7,8 @@ presented as a result.
 
 | Target | Status |
 |---|---|
-| 60–144 fps on modern PCs | **Partly measured.** On the development PC (Ryzen 7 5700G, integrated Radeon graphics) the game ran at about 85 fps in an 800×600 embedded browser view with 8 players, spending about 0.8 ms of CPU per frame (simulation + rendering submission). A full-screen, real-window run was not performed; run `node test/e2e/perf.mjs` for that. |
-| 60 fps on mid-range phones, 30 fps on weak devices | **Not measured.** No physical phone or tablet was tested. `node test/e2e/perf.mjs --slow` gives a CPU-throttled emulation only. |
+| 60–144 fps on modern PCs | **Measured, met on the development PC.** `node test/e2e/perf.mjs` in a visible Edge 158 window, 1280×720, WebGL 2, AMD Radeon RX 9060 XT, 8 players: **200 fps average and 192–196 fps 1% low on all six maps**, which is the refresh limit of the display (the game is vsync-bound, so the real headroom is higher). About 100 draw calls and 8–9 thousand triangles per frame. This is one fast desktop GPU; no low-end or integrated-only PC was measured in a full window. |
+| 60 fps on mid-range phones, 30 fps on weak devices | **Not measured.** No physical phone or tablet was tested. With 4× CPU throttling (`--slow`, an emulation of a slow CPU only, with the same desktop GPU) the result stayed at 200 fps / 192 fps 1% low on every map. |
 | Fast start | The client is one 246 KB file with no further requests; a first-time player is in a match about three clicks after the first screen (automated test: under 5 s including the browser's own latency under software rendering). |
 | Low memory | Server: 103 MB RSS / 22 MB heap after the benchmark below. Client memory was not profiled. |
 | Low network traffic | **Measured:** about 3.3 KB/s down and 0.9 KB/s up per player in an 8-player match (table below). |
