@@ -83,6 +83,9 @@ back, touch.
 
 - **The iPad app (IPA)** compiles on GitHub's macOS runner (Xcode 26.6, arm64, minimum iOS 12.0) but
   was never installed or launched on any device or simulator.
+- **The Android app (APK)** builds and its signature verifies on GitHub's runner (min SDK 16, v1+v2+v3
+  signatures) but it was never installed on a device or emulator. Android 4.x was not tested in any form:
+  the claim that Chrome 71 / Firefox 68 can run `/legacy.html` rests on their documented feature sets.
 - **No physical devices**: no iPhone, iPad, Android phone or tablet; no real touchscreen, gyroscope,
   notch, battery or thermal behaviour.
 - **No Safari.** Chromium (Edge) has the full suites; Firefox has a smoke test only (boot, WebGL 2,

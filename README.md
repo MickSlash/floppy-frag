@@ -40,6 +40,14 @@ compilata da GitHub Actions (`.github/workflows/ios.yml`) ed è firmata solo ad-
 uno strumento di sideloading (Sideloadly, AltStore) o su un dispositivo con jailbreak.
 **Non è stata provata su un dispositivo reale.**
 
+**Su Android:** `android/` contiene un'app nativa (WebView con il gioco dentro), compilata da GitHub
+Actions (`.github/workflows/android.yml`) in un APK di circa 110 KB. Il gioco gira dentro l'app da
+Android 5.0; su Android 4.1–4.4 il WebView di sistema non ha WebGL, quindi l'app apre il gioco nel
+browser (Chrome 71 o Firefox 68, le ultime versioni per quei sistemi).
+**Browser vecchi:** il server offre anche `/legacy.html`, lo stesso gioco compilato per motori del
+2018 circa (Safari 12, Chrome 63+, Firefox 68); la pagina normale ci reindirizza da sola.
+**Nessuna di queste varianti è stata provata su un dispositivo reale.**
+
 ## Cosa c'è dentro
 
 - **Modalità:** Tutti contro tutti, Scontro a squadre, Gun Game, Instagib, Re della Collina,
