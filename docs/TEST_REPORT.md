@@ -14,6 +14,7 @@ Everything below was actually executed; nothing is estimated. What was **not** t
 | End-to-end: Weapon Editor | `node test/e2e/wepedit.e2e.mjs` | **113 checks, 113 passed** |
 | Firefox smoke test | `node test/e2e/firefox.mjs` | **13 checks, 13 passed** (Firefox 161, headless, real GPU through ANGLE) |
 | Frame rate, real window | `node test/e2e/perf.mjs --slow` | 200 fps avg, 192+ fps 1% low on all 6 maps (display-limited), see PERFORMANCE.md |
+| iOS 12 build, emulated | `node test/e2e/ios.e2e.mjs` | **9 checks, 9 passed** (Edge with WebGL 2, pointer events and newer functions removed; not a real iPad) |
 | Build size gate | `npm run build` | client 246 006 bytes (16.7% of the floppy), budget 1 450 000: pass |
 | Floppy image | `npm run build` | 1 474 560 bytes, FAT12, 3 files read back byte-identical |
 
@@ -80,6 +81,8 @@ back, touch.
 
 ## Not tested
 
+- **The iPad app (IPA)** compiles on GitHub's macOS runner (Xcode 26.6, arm64, minimum iOS 12.0) but
+  was never installed or launched on any device or simulator.
 - **No physical devices**: no iPhone, iPad, Android phone or tablet; no real touchscreen, gyroscope,
   notch, battery or thermal behaviour.
 - **No Safari.** Chromium (Edge) has the full suites; Firefox has a smoke test only (boot, WebGL 2,

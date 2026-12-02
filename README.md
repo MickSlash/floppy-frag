@@ -34,6 +34,12 @@ Node.js 20 o superiore; il server non ha dipendenze. Per pubblicarlo su Internet
 **Dal floppy:** `dist/floppyfrag.img` è un'immagine FAT12 da 1.474.560 byte con `INDEX.HTM`,
 `SERVER.JS` e `README.TXT`. Scrivila su un dischetto o montala e apri `INDEX.HTM`.
 
+**Su iPad / iPhone (iOS 12 o superiore):** la cartella `ios/` contiene un'app nativa (un guscio
+WKWebView con il gioco dentro, giocabile offline; online usa il server pubblico). L'IPA viene
+compilata da GitHub Actions (`.github/workflows/ios.yml`) ed è firmata solo ad-hoc: va installata con
+uno strumento di sideloading (Sideloadly, AltStore) o su un dispositivo con jailbreak.
+**Non è stata provata su un dispositivo reale.**
+
 ## Cosa c'è dentro
 
 - **Modalità:** Tutti contro tutti, Scontro a squadre, Gun Game, Instagib, Re della Collina,
