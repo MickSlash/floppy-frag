@@ -54,9 +54,11 @@ browser (Chrome 71 o Firefox 68, le ultime versioni per quei sistemi).
   Sopravvivenza cooperativa a ondate, Modalità Festa (regole a sorpresa che ruotano), Sandbox.
 - **Armi:** Blipper, Rattler, Buzzbee, Confetti Cannon, Longshot, Fizz Rocket, Lobber, Zapline,
   Goo Blaster, Yoink (cannone gravitazionale), Pinball (colpi che rimbalzano), Quackzooka
-  (anatre esplosive), più due armi nate da disegni originali: **R-144 Redline** (fucile al plasma
-  con colpo caricato e surriscaldamento) e **ARC-X Emerald Storm** (balestra elettrica con fulmini
-  a catena, vortice e Carica Perfetta). Ognuna ha fuoco principale e speciale, un suo suono e un
+  (anatre esplosive), più quattro armi nate da disegni originali: **R-144 Redline** (fucile al plasma
+  con colpo caricato e surriscaldamento) **ARC-X Emerald Storm** (balestra elettrica con fulmini
+  a catena, vortice e Carica Perfetta), **SPIKE-X** (spike con cavo che aggancia il nemico e lo
+  trascina su una seconda spike) e **Data Bomb** (dispositivo a due protocolli: esplosione di dati,
+  campo di corruzione, reazione "Error 404"). Ognuna ha fuoco principale e speciale, un suo suono e un
   suo ruolo. Vedi [docs/WEAPONS.md](docs/WEAPONS.md).
 - **Mappe:** Floppy Arena, Neon Factory, Sky Islands, Tiny Town, Retro Lab, Gravity Pit, più un
   generatore procedurale di arene ("Genera Arena") con controllo automatico di raggiungibilità.
@@ -113,7 +115,7 @@ file, non quella compressa.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architettura dell'engine |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | protocollo di rete binario |
 | [docs/EDITORS.md](docs/EDITORS.md) | editor di mappe e di armi |
-| [docs/WEAPONS.md](docs/WEAPONS.md) | R-144 Redline e ARC-X Emerald Storm: meccaniche, modello, costo in byte |
+| [docs/WEAPONS.md](docs/WEAPONS.md) | R-144 Redline, ARC-X Emerald Storm, SPIKE-X e Data Bomb: meccaniche, modello, costo in byte |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | messa in produzione, HTTPS/WSS, reverse proxy, Docker |
 | [docs/SIZE_REPORT.md](docs/SIZE_REPORT.md) | dimensioni per componente (generato dalla build) |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | prestazioni misurate e cosa non è stato misurato |

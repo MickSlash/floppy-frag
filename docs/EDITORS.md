@@ -65,7 +65,7 @@ No drag handles for resizing (steppers and keys only). Jump pads are always 0.2 
 A weapon is a set of numbers and switches; behaviours are combined, never programmed.
 
 ### What can be changed
-- **Looks**: name, colour, one of 10 body shapes (including the Redline rifle and the ARC-X arc crossbow), size, 12 optional parts (scope, stock, magazine,
+- **Looks**: name, colour, one of 12 body shapes (including the Redline rifle, the ARC-X arc crossbow, the SPIKE-X launcher and the Data Bomb device), size, 12 optional parts (scope, stock, magazine,
   drum, fins, tanks, muzzle ring, antenna, coils, stripe, spike, duck mascot). The 3D preview
   rotates by itself or by dragging.
 - **Ammo**: clip size, spare ammo (0 = endless), reload time.
@@ -79,7 +79,11 @@ A weapon is a set of numbers and switches; behaviours are combined, never progra
   **perfect charge** (releasing just as the charge fills gives +25% damage; the window is wider on Easy Fun),
   **chain lightning** (a hit jumps to up to 3 more enemies within 8 m, 60% of the damage per jump, never
   through walls or to team-mates), and behaviours: follows enemies, sticks to walls, pulls enemies in, explodes when someone
-  is near, keeps bouncing until its time runs out. Controls that do not apply to a type are hidden.
+  is near, keeps bouncing until its time runs out, **hooks its catch** (with target pull speed, contact combo damage,
+  collision knockback, automatic spike reload and tether time), **leaves a corruption field**, **reacts with a field**
+  (Error 404), and the chance of a **random party event**. In the ammo section, **dynamic display** makes the special
+  button switch between the two modes instead of firing the second. Controls that do not apply to a type are hidden.
+  The full list of components is in [WEAPONS.md](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-4).
 - **Sound**: tone, start pitch, end pitch, length, noise, with a Listen button.
 
 ### Power budget

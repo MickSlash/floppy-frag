@@ -7,18 +7,19 @@ Everything below was actually executed; nothing is estimated. What was **not** t
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit + integration (Node) | `npm test` | **176 tests, 176 passed**, about 23 s |
+| Unit + integration (Node) | `npm test` | **205 tests, 205 passed**, about 40 s |
 | End-to-end: gameplay | `node test/e2e/play.e2e.mjs` | **54 checks, 54 passed**, 6 scenarios |
 | End-to-end: Redline + ARC-X | `node test/e2e/weapons.e2e.mjs` | **43 checks, 43 passed**, 4 scenarios |
+| End-to-end: SPIKE-X + Data Bomb | `node test/e2e/newwep.e2e.mjs` | **35 checks, 35 passed**, 3 scenarios |
 | End-to-end: Map Editor | `node test/e2e/mapedit.e2e.mjs` | **126 checks, 126 passed** |
 | End-to-end: Weapon Editor | `node test/e2e/wepedit.e2e.mjs` | **113 checks, 113 passed** |
-| Firefox smoke test | `node test/e2e/firefox.mjs` | **13 checks, 13 passed** (Firefox 161, headless, real GPU through ANGLE) |
-| Frame rate, real window | `node test/e2e/perf.mjs --slow` | 200 fps avg, 192+ fps 1% low on all 6 maps (display-limited), see PERFORMANCE.md |
+| Firefox smoke test | `node test/e2e/firefox.mjs` | **13 checks, 13 passed** (Firefox 161, headless, real GPU through ANGLE) — **not re-run** after the SPIKE-X / Data Bomb change |
+| Frame rate, real window | `node test/e2e/perf.mjs --slow` | 200 fps avg, 192+ fps 1% low on all 6 maps (display-limited), see PERFORMANCE.md — **not re-run** after the SPIKE-X / Data Bomb change |
 | iOS 12 build, emulated | `node test/e2e/ios.e2e.mjs` | **9 checks, 9 passed** (Edge with WebGL 2, pointer events and newer functions removed; not a real iPad) |
-| Build size gate | `npm run build` | client 246 006 bytes (16.7% of the floppy), budget 1 450 000: pass |
+| Build size gate | `npm run build` | client 269 836 bytes (18.3% of the floppy), budget 1 450 000: pass |
 | Floppy image | `npm run build` | 1 474 560 bytes, FAT12, 3 files read back byte-identical |
 
-`npm run e2e` runs the four browser suites in sequence.
+`npm run e2e` runs the browser suites in sequence.
 
 ## What "end-to-end" means here
 
@@ -46,13 +47,16 @@ Everything below was actually executed; nothing is estimated. What was **not** t
 | `proto.test.js` | 13 | binary reader/writer, every event type, config, commands, snapshot deltas, 2 000-input fuzz per decoder |
 | `redline.test.js` | 13 | heat, overheating, charged shots, prediction determinism, bots, v1 code compatibility, input-credit fix in Room |
 | `arcx.test.js` | 10 | chain lightning rules, perfect charge window, vortex, v2 code compatibility, bots, pickups |
-| `server.test.js` | 16 | handshake, lobbies, 8 clients, bots + humans, custom map and weapon sync, reconnection, kick, malformed input, rate limiting, latency, quick play |
+| `newwep.test.js` | 27 | SPIKE-X: hook rules, reel-in, contact hit, empty magazine, every way the cable breaks (wall, teleporter, weapon change, death, leaving, time, no progress), immunity, Double Trouble and its capped bonus, Spike Shower; Data Bomb: protocol switch, fuse and bounce, corruption field, inverted controls only in Party / Chaos, Error 404, Critical Bug; format 3 codes, budget idempotence, snapshot fields, determinism, triangle counts, bot tactics |
+| `server.test.js` | 18 | handshake, lobbies, 8 clients, bots + humans, custom map and weapon sync, reconnection, kick, malformed input, rate limiting, latency, quick play, SPIKE-X and Data Bomb between two clients over a 60–260 ms jittery link |
 
 Bugs found and fixed by these tests include: a power-budget bypass through ammo cost, NaN coordinates
 from short map items, a jump pad with its parameters in the wrong field (Retro Lab), unreachable
 platforms for bots on generated arenas, a Survival wave-clear block that never ran, kills credited
 from a previous life, bots walking off after a teleporter, a client able to run at double speed by
-flooding inputs, a doubled respawn timer, and non-finite floats accepted in snapshots.
+flooding inputs, a doubled respawn timer, non-finite floats accepted in snapshots, a hook weapon whose
+contact damage shrank every time it was sanitised again, and a two-protocol device that refused to
+throw Protocol 21 on the tick after the switch button was released.
 
 ## End-to-end scenarios
 
@@ -70,6 +74,14 @@ two clients on the server seeing each other's charging, overheating, charged bal
 the special-fire touch button and the wider Easy Fun window; both weapons and their controls in the
 Weapon Editor; a new custom weapon combining chain, pull, perfect charge and heat.
 
+**SPIKE-X + Data Bomb** — two browser clients on the real server in a small open arena: Alice hooks
+Bob (Bob's client is told who is reeling him in, both draw the cable, banners on both sides, the
+tether is gone afterwards, Bob loses at least 25 and survives), Alice switches to Protocol 21 (confirmed
+by the server), throws, and the field exists on both clients with Bob marked as glitched; the Weapon
+Editor shows the new components and cuts an absurd hook down exactly like the shared sanitizer; on an
+emulated phone the switch button shows `20` / `21`, toggles the protocol, FIRE throws, the landing
+preview and the field appear.
+
 **Map Editor** — placing all 12 piece kinds with real mouse events, selection, drag, multi-select,
 rotate, copy/paste, more than 100 undo steps, validation messages, navigation overlay, Generate Arena,
 save / reload / load, share codes, file export and import, 15 malformed inputs, Test now and back,
@@ -80,6 +92,13 @@ save / reload, share codes, hostile file imports (markup in names, prototype key
 back, touch.
 
 ## Not tested
+
+- **SPIKE-X and Data Bomb**: everything above ran in Node or in headless Edge on the development PC.
+  Nobody played them: balance, feel, readability of the effects and all twelve new sounds are
+  unjudged. The latency tests delay and reorder-protect messages (WebSocket is TCP, so real packet
+  loss appears as late bursts, which the 60–260 ms jitter imitates); no real bad network was used.
+  The victim-side prediction of the pull is exercised by the two-client browser test but has no
+  numeric error bound. Critical Bug visuals were only checked for "synchronised and no errors".
 
 - **The iPad app (IPA)** compiles on GitHub's macOS runner (Xcode 26.6, arm64, minimum iOS 12.0) but
   was never installed or launched on any device or simulator.

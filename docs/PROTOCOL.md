@@ -1,7 +1,8 @@
-# FLOPPY FRAG network protocol (version 5)
+# FLOPPY FRAG network protocol (version 6)
 
 Version history: 3 first release · 4 charge and heat state, projectile charge, `VENT` event (R-144 Redline) ·
-5 `CHAIN` event (ARC-X Emerald Storm), weapon format 3.
+5 `CHAIN` event (ARC-X Emerald Storm), weapon format 3 ·
+6 tether, protocol and glitch state in the own block, events 20–25 (SPIKE-X, Data Bomb), weapon format 4, up to 28 weapons.
 
 Source of truth: `src/shared/defs.js` (ids, constants), `src/shared/proto.js` (byte layouts),
 `src/shared/room.js` (match logic), `src/server/server.js` (lobby), `src/server/ws.js` (transport).
@@ -157,10 +158,10 @@ Binary map (`encodeMap`): `u8 version=1 | u8 theme | str name | u32 seed | u16 n
 `u8 type | i16 x*2 | i16 y*2 | i16 z*2 | u8 sx*2 | u8 sy*2 (0 for jump pads) | u8 sz*2 | u8 rot|(col<<2) | u8 arg`.
 At most 700 items. A map share code is `'M'` + base64url of these bytes.
 
-Binary weapon (`encodeWeapon`): `u8 version=3 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
-u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 nModes (1–2) | nModes × 28 bytes`. Decoders also accept
-version 1 (no heat/cool bytes, 25-byte modes) and version 2 (26-byte modes: adds `chg`; version 3 adds `chain`
-and `pc`). The 28 mode bytes are the fields of the `MF` table in
+Binary weapon (`encodeWeapon`): `u8 version=4 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
+u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 tog | u8 nModes (1–2) | nModes × 34 bytes`. Decoders also accept
+version 1 (no heat/cool bytes, 25-byte modes), version 2 (26-byte modes: adds `chg`) and version 3 (28-byte modes:
+adds `chain` and `pc`; no `tog` byte). Version 4 adds `pull`, `combo`, `ck`, `al`, `dur`, `bug`. The 34 mode bytes are the fields of the `MF` table in
 `src/shared/weapons.js`, in order, each `round(value * scale)` (`knock` is signed). A weapon share code is `'W'` +
 base64url of these bytes.
 
@@ -211,7 +212,8 @@ u8  mobsLeft    survival (capped at 255)
 
 ```
 u8 flags        1 present, 2 on ground, 4 crouching, 8 ammo block follows, 16 alive,
-                32 weapon overheated, 64 the charge in progress belongs to the special mode
+                32 weapon overheated, 64 the charge in progress belongs to the special mode,
+                128 second protocol selected (two-mode devices)
 ```
 
 If bit 0 is clear the block ends here. Otherwise:
@@ -231,9 +233,12 @@ u8  respawn*20  respawn timer seconds (rounded up)
 f32 heat        heat gauge 0-100
 f32 hcd         seconds before cooling starts
 f32 ch          seconds of charge held so far (0 = not charging)
+u8  tether      0 none, 255 = this player's cable is out (weapon busy), n+1 = hooked by player n
+u8  pull*4      current reel-in speed in m/s (the hooked client predicts the same pull)
+u8  gl*20       seconds of glitch left (corruption field)
 [if flags & 8]
 u32 own         bitmask of owned weapons
-for each set bit i in 0..25: u8 mag[i] | u16 res[i]
+for each set bit i in 0..27: u8 mag[i] | u16 res[i]
 ```
 
 The ammo block is sent in the first snapshot and whenever the weapon or magazine changes.
@@ -286,6 +291,14 @@ count × { u8 type | payload }
 | 17 | CONE | `u8 player, u8 weapon, u8 mode` |
 | 18 | VENT | `u8 player` — that player's weapon overheated |
 | 19 | CHAIN | `u8 weapon, u8 n, n × pos` — chain lightning: the first victim followed by each further victim (the damage itself arrives as `HIT` events) |
+| 20 | HOOK | `u8 owner, u8 victim` — a tether now joins the two (also sent to a client that joins while it exists) |
+| 21 | UNHOOK | `u8 owner, u8 victim, u8 how` — 0 the cable snapped, 1 contact hit, 2 contact with an empty magazine (half damage) |
+| 22 | BONK | `u8 owner, u8 dragged, u8 bystander` — Double Trouble |
+| 23 | FIELD | `pos, u8 radius*10, u8 seconds*10, u8 weapon` — a corruption field (also sent on join) |
+| 24 | ERR | `pos` — Error 404 at that field |
+| 25 | BUG | `u8 kind, u8 seed` — Critical Bug: 0 moon gravity, 1 giant heads, 2 holographic ducks, 3 pixel people; lasts 8 s |
+
+`HIT` flag 8 marks the contact hit of a tether.
 
 An unknown event id makes the rest of the snapshot undecodable; that is why `PROTO` is checked at `HELLO`.
 After `START` the first snapshot carries the whole roster (`INFO`), the pickups currently taken (`PICK` with
