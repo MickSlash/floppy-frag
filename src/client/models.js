@@ -121,14 +121,14 @@ export function floppyParts(hue, mob, team) {
 /** Colours used by a weapon (also by its projectiles, tracers and particles). */
 export function weaponColors(def) {
   // the Redline body (8) carries energy cells in the complementary colour: red hull, cyan plasma
-  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : def.body === 9 ? 25 : 0)) % 360, 0.95, 0.65) };
+  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : def.body === 9 ? 25 : def.body === 12 ? 18 : 0)) % 360, 0.95, 0.65) };
 }
 
 /** Light colour of a two-protocol device for mode 0 / 1 (the second sits 135 degrees round the colour wheel). */
 export const modeCol = (def, mi) => hsl((def.hue + (mi ? 135 : 0)) % 360, 0.95, 0.62);
 
 /** Length from grip to muzzle for each body shape (before size scaling). */
-const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16, 1.12, 0.42];
+const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16, 1.12, 0.42, 1.02];
 export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 
 /**
@@ -138,6 +138,7 @@ export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 export function weaponMesh(def, lod = 0, part = 0) {
   if (def.body === 8) return part > 2 ? null : redline(def, lod, part);
   if (def.body === 9) return arcx(def, lod, part);
+  if (def.body === 12) return part > 4 ? null : volt(def, lod, part);
   if (def.body > 9) return part > 2 ? null : (def.body > 10 ? bombGun : spikex)(def, lod, part);
   if (part >= 2) return null;
   const { main, acc, glow } = weaponColors(def), m = new MB(), s = m4();
@@ -366,6 +367,60 @@ function spikex(def, lod, part) {
     for (let i = 0; i < 3; i++) prism(m, [[0.29 + i * 0.085, -0.19], [0.325 + i * 0.085, -0.19], [0.36 + i * 0.085, 0.06], [0.325 + i * 0.085, 0.06]], -0.0535, 0.0535, GL, 1);   // grooves
   }
   if (part !== 2 && (lod || !part)) SPIKES.forEach(([x, y, l], i) => { if (i || !part) { trs(s, x * def.size, y * def.size, 0, 0, 0, 0, l * def.size); spike(m, LIME, GL); } });
+  return m.data();
+}
+
+/**
+ * VOLT-CLUSTER (weapon body 12), after the author's drawing: long rifle with a geometric stock, an angular
+ * grip, a curved magazine, a big glowing oval core in the middle of the body, a long energy module on top,
+ * a second oval above the front, a grenade launcher under the barrel and a raised block at the muzzle.
+ *   part 0: everything   1: hull (first person: without magazine and launcher, which move on their own)
+ *   2: energy (core, top strip, front oval)   3: magazine   4: launcher
+ */
+function volt(def, lod, part) {
+  const c = weaponColors(def), EM = mul(c.main, 0.8), LIME = hsl((def.hue + 285) % 360, 0.8, 0.55), IV = [0.93, 0.9, 0.8], GL = c.glow, m = new MB(), s = m4();
+  trs(s, 0, 0, 0, 0, 0, 0, def.size);
+  m.at(s);
+  const B = (x0, y0, x1, y1, z, col, e) => m.box(x0, y0, -z, x1 - x0, y1 - y0, z * 2, col, e);
+  const oval = (cx, cy, rx, ry, z, col, e, n = lod ? 6 : 10) => prism(m, Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * 6.2832) * rx, cy + Math.sin(i / n * 6.2832) * ry]), -z, z, col, e);
+  const all = !part || (lod && part === 1);
+  if (part < 2) {
+    prism(m, [[-0.52, -0.07], [-0.46, -0.1], [-0.16, 0.05], [-0.16, 0.21], [-0.52, 0.21]], -0.034, 0.034, IV);            // geometric stock
+    prism(m, [[-0.52, -0.07], [-0.46, -0.1], [-0.16, 0.05], [-0.2, 0.085]], -0.038, 0.038, LIME);                        // its lime edge
+    prism(m, [[-0.14, -0.15], [-0.06, -0.17], [0.03, 0.06], [-0.07, 0.06]], -0.03, 0.03, DARK);                          // angular grip
+    B(-0.16, 0.06, 0.5, 0.22, 0.044, IV);                                                                               // body
+    prism(m, [[-0.03, 0], [0.44, 0], [0.5, 0.075], [-0.06, 0.075]], -0.047, 0.047, EM);                                  // lower receiver
+    oval(0.15, 0.14, 0.125, 0.092, 0.05, DARK);                                                                         // core housing
+    B(-0.02, 0.22, 0.54, 0.275, 0.032, EM);                                                                             // long top module
+    B(0.5, 0.1, 0.72, 0.2, 0.034, IV);                                                                                  // barrel shroud
+    m.cyl(0.84, 0.15, 0, 0.026, 0.026, 0.26, lod ? 5 : 8, DARK, 0, 'x');                                                // barrel
+    B(0.94, 0.115, 1.02, 0.2, 0.03, LIME); B(0.96, 0.2, 1, 0.245, 0.012, DARK);                                         // raised block at the muzzle
+    B(0.54, 0.2, 0.68, 0.245, 0.024, DARK); oval(0.61, 0.275, 0.062, 0.042, 0.03, EM);                                  // front oval and its mount
+    if (!lod) {
+      prism(m, [[-0.46, 0], [-0.26, 0.1], [-0.46, 0.15]], -0.037, 0.037, DARK);                                         // stock cut-out
+      B(-0.52, 0.21, -0.16, 0.228, 0.036, EM); B(-0.535, -0.07, -0.52, 0.23, 0.04, DARK);                               // cheek rest, butt plate
+      B(0.03, 0.02, 0.2, 0.035, 0.008, DARK); B(0.185, 0.02, 0.2, 0.075, 0.008, DARK);                                  // trigger guard
+      B(-0.02, 0.275, 0.02, 0.292, 0.034, DARK); B(0.5, 0.275, 0.54, 0.292, 0.034, DARK);                               // module end caps
+      B(0.3, 0.1, 0.48, 0.118, 0.0455, LIME); B(0.3, 0.15, 0.48, 0.168, 0.0455, EM);                                    // side stripes
+      B(0.56, 0.135, 0.7, 0.165, 0.0355, DARK);                                                                         // shroud vent
+    }
+  }
+  if (part === 2 || !part) {
+    oval(0.15, 0.14, 0.098, 0.066, 0.054, GL, 1);                                                                       // the core
+    B(0.04, 0.236, 0.48, 0.262, 0.0345, GL, 1);                                                                         // top strip
+    oval(0.61, 0.275, 0.04, 0.024, 0.033, GL, 1);                                                                       // front oval
+  }
+  if (part === 3 || all) {
+    prism(m, [[0.2, 0.01], [0.34, 0.01], [0.385, -0.12], [0.255, -0.135]], -0.038, 0.038, DARK);                         // curved magazine, upper half
+    prism(m, [[0.255, -0.135], [0.385, -0.12], [0.47, -0.235], [0.35, -0.275]], -0.038, 0.038, DARK);                    // lower half
+    if (!lod) { prism(m, [[0.345, -0.29], [0.48, -0.245], [0.47, -0.235], [0.35, -0.275]], -0.042, 0.042, LIME); prism(m, [[0.275, -0.11], [0.315, -0.105], [0.385, -0.21], [0.35, -0.225]], -0.0395, 0.0395, GL, 1); }
+  }
+  if (part === 4 || all) {
+    m.cyl(0.64, 0.035, 0, 0.05, 0.05, 0.3, lod ? 6 : 10, EM, 0, 'x');                                                   // launcher tube
+    m.cyl(0.8, 0.035, 0, 0.058, 0.058, 0.03, lod ? 6 : 10, DARK, 0, 'x');                                               // its mouth
+    B(0.52, 0.07, 0.58, 0.1, 0.026, DARK); B(0.7, 0.07, 0.74, 0.1, 0.02, DARK);                                         // clamps
+    if (!lod) { m.cyl(0.817, 0.035, 0, 0.036, 0.036, 0.004, 8, GL, 1, 'x'); m.cyl(0.6, 0.035, 0, 0.054, 0.054, 0.025, 10, GL, 1, 'x'); B(0.5, -0.03, 0.56, 0.02, 0.03, DARK); }
+  }
   return m.data();
 }
 

@@ -2,9 +2,9 @@
 
 export const TICK = 60;            // simulation ticks per second
 export const DT = 1 / TICK;
-export const PROTO = 6;            // protocol version (bump on wire changes)
+export const PROTO = 7;            // protocol version (bump on wire changes)
 export const MAX_PLAYERS = 16;
-export const MAX_WEAPONS = 28;     // per room: 16 built-in + up to 12 custom
+export const MAX_WEAPONS = 30;     // per room: 17 built-in + up to 12 custom (and one spare)
 
 /** Map item types. Item = [type, x, y, z, sx, sy, sz, rot, col, arg] (min corner + size, 0.5 m grid). */
 export const T = { BOX: 0, RAMP: 1, PAD: 2, TELE: 3, SPAWN: 4, PICK: 5, LIGHT: 6, HAZ: 7, HILL: 8, DOOR: 9, DECO: 10 };
@@ -65,6 +65,8 @@ export const E = {
   BONK: 22,     // owner, dragged, bystander ("Double Trouble")
   FIELD: 23,    // x,y,z, radius, seconds, weapon (a field of reality corruption)
   ERR: 24,      // x,y,z (Error 404: a blast inside a corruption field)
+  OC: 26,       // player, on (1 = Overcharge started, 0 = it ended)
+  REACT: 27,    // player who set it off, link number (1 = the globe that was shot), projectile id (Chain Reaction)
   BUG: 25,      // kind, seed (Critical Bug: a short, harmless party event)
 };
 

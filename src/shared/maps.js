@@ -85,7 +85,7 @@ function floppyArena() {
         [DECO, 19.5, 4.5, -3, 0.5, 2, 6, 0, 2, 0],              // wall stripe ("label")
         [PICK, 2, 0, 12, 1, 1, 1, 0, 0, WPN(1)],
       ], 4),
-      [PICK, 2, 2, 2, 1, 1, 1, 0, 0, WPN(12)], [PICK, -3, 2, -3, 1, 1, 1, 0, 0, WPN(14)],   // R-144 Redline and SPIKE-X on the dais
+      [PICK, 2, 2, 2, 1, 1, 1, 0, 0, WPN(12)], [PICK, -3, 2, -3, 1, 1, 1, 0, 0, WPN(14)], [PICK, 2, 2, -3, 1, 1, 1, 0, 0, WPN(16)],   // R-144 Redline, SPIKE-X and VOLT-CLUSTER on the dais
     ],
   };
 }
@@ -242,7 +242,7 @@ function retroLab() {
       [PICK, -0.5, 3.5, -0.5, 1, 1, 1, 0, 0, PK.MEGA], [PICK, -0.5, 3.5, 4, 1, 1, 1, 0, 0, PK.ARMOR],
       [PICK, 15.5, 0, 17, 1, 1, 1, 0, 0, WPN(8)], [PICK, -16.5, 0, -18, 1, 1, 1, 0, 0, WPN(5)],
       [PICK, -18, 0, 15.5, 1, 1, 1, 0, 0, WPN(7)], [PICK, 17, 0, -16.5, 1, 1, 1, 0, 0, WPN(3)],
-      [PICK, 4, 3.5, 4, 1, 1, 1, 0, 0, WPN(12)], [PICK, 4, 3.5, -5, 1, 1, 1, 0, 0, WPN(10)], [PICK, -5, 3.5, -5, 1, 1, 1, 0, 0, WPN(15)],
+      [PICK, 4, 3.5, 4, 1, 1, 1, 0, 0, WPN(12)], [PICK, 4, 3.5, -5, 1, 1, 1, 0, 0, WPN(10)], [PICK, -5, 3.5, -5, 1, 1, 1, 0, 0, WPN(15)], [PICK, -5, 3.5, 4, 1, 1, 1, 0, 0, WPN(16)],
     ],
   };
 }
@@ -326,7 +326,7 @@ export function generateArena(seed) {
   for (let k = order.length - 1; k > 0; k--) { const q = (r() * (k + 1)) | 0; [order[k], order[q]] = [order[q], order[k]]; }
   const take = (i, j, v) => { cell[i][j] = v; const [a, b] = mirror(i, j); cell[a][b] = v; };
   let spawns = 0, wi = 0;
-  const wpn = [5, 3, 8, 7, 4, 6, 11, 9, 10, 2, 1, 12, 13, 14, 15].sort(() => r() - 0.5);
+  const wpn = [5, 3, 8, 7, 4, 6, 11, 9, 10, 2, 1, 12, 13, 14, 15, 16].sort(() => r() - 0.5);
   for (const [i, j] of order) {
     if (cell[i][j]) continue;
     const [x, z] = origin(i, j), edge = i === 0 || j === 0 || i === G - 1 || j === G - 1;

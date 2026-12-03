@@ -3,7 +3,7 @@
 import { DT, TICK, B, M, MOD, E, MEDAL, SAY, PK, PHASE, MAX_PLAYERS, MAX_WEAPONS, sanitizeMods } from './defs.js';
 import { clamp, rng, angDiff } from './util.js';
 import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, los, hit, updateDoors, boxFree, tug } from './world.js';
-import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon, PERFECT_BONUS, glitchCmd } from './weapons.js';
+import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon, PERFECT_BONUS, glitchCmd, GLOBE_GAP } from './weapons.js';
 
 /** Chain lightning: reach of one jump (m) and how much of the damage survives each jump. */
 export const CHAIN_RANGE = 8, CHAIN_KEEP = 0.6;
@@ -40,6 +40,7 @@ export class Sim {
     this.teth = [];                            // energy tethers: {o, v, wi, m, t, lost, stall, best, hit}
     this.fields = [];                          // corruption fields: {x, y, z, r, t, o, wi}
     this.bugT = 0; this.bugBit = 0;
+    this.nsub = 0; this.caps = new Map();      // live globes; damage already dealt per shot: group -> (player -> points)
     this.pid = 1;
     this.picks = this.w.picks.map((p) => ({ ...p, t: 0 }));
     this.ev = [];
@@ -303,22 +304,44 @@ export class Sim {
     if (q.vy > 1) { q.ground = false; q.coy = 0; }
   }
 
-  spawnProj(p, mi, x, y, z, vx, vy, vz, k = 1) {
+  spawnProj(p, mi, x, y, z, vx, vy, vz, k = 1, grp = 0) {
     if (this.proj.length > 220) this.endProj(this.proj[0], false);
     const m = this.defs[p.wi].modes[mi];
-    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0, k, c: m.chg ? chargeDmg(k) * (m.pc && k >= 1 ? PERFECT_BONUS : 1) : 1, cr: m.chg ? chargeRad(k) : 1 };
+    const pr = { id: this.pid = (this.pid % 65000) + 1, o: p.id, wi: p.wi, mi, m, x, y, z, vx, vy, vz, life: m.life, bnc: m.bnc + (this.mods & MOD.BOUNCY ? 3 : 0), stuck: false, age: 0, sync: 0, sub: grp ? 1 : 0, grp, trig: 0, by: 255, k, c: m.chg ? chargeDmg(k) * (m.pc && k >= 1 ? PERFECT_BONUS : 1) : 1, cr: m.chg ? chargeRad(k) : 1 };
     this.proj.push(pr);
-    this.ev.push([E.PSPAWN, pr.id, p.id, p.wi, mi, x, y, z, vx, vy, vz, k]);
+    if (grp) this.nsub++;
+    this.ev.push([E.PSPAWN, pr.id, p.id, p.wi, mi | (grp ? 2 : 0), x, y, z, vx, vy, vz, k]);
+    return pr;
   }
   endProj(pr, boom) {
     const i = this.proj.indexOf(pr);
     if (i < 0) return;
     this.proj.splice(i, 1);
-    const big = boom && pr.m.rad > 0;
-    this.ev.push([E.PEND, pr.id, pr.x, pr.y, pr.z, big ? 1 : 0]);
-    if (!big) return;
     const m = pr.m, o = this.byId(pr.o);
-    this.explode(pr.x, pr.y, pr.z, m, o, pr.wi, (this.mods & MOD.BIGBOOM ? 1.8 : 1) * pr.cr, pr, pr.c);
+    // the damage tally of a shot is dropped with its last globe (after that globe has done its damage)
+    const last = pr.sub && --this.nsub >= 0 && !this.proj.some((g) => g.grp === pr.grp);
+    if (boom && m.sub && !pr.sub) {
+      // the shell does not blow up: it scatters its globes, which bounce and go off one after the other
+      this.ev.push([E.PEND, pr.id, pr.x, pr.y, pr.z, 2]);
+      const a0 = this.rnd() * 6.283;
+      for (let j = 0; j < m.sub; j++) {
+        const a = a0 + (j / m.sub) * 6.283, sp = 3 + this.rnd() * 2.5;
+        const g = this.spawnProj({ id: pr.o, wi: pr.wi }, pr.mi, pr.x, pr.y + 0.3, pr.z, Math.cos(a) * sp, 4.5 + this.rnd() * 2, Math.sin(a) * sp, 1, pr.id);
+        g.life = m.dur + j * GLOBE_GAP; g.bnc = 9;
+      }
+      return;
+    }
+    const big = boom && m.rad > 0;
+    this.ev.push([E.PEND, pr.id, pr.x, pr.y, pr.z, big ? 1 : 0]);
+    if (!big) { if (last) this.caps.delete(pr.grp); return; }
+    // Chain Reaction: a globe that was set off sets off its siblings in reach, one link at a time
+    if (pr.trig) for (const g of this.proj) {
+      if (g.grp !== pr.grp || g.trig || Math.hypot(g.x - pr.x, g.y - pr.y, g.z - pr.z) > m.cr) continue;
+      g.trig = pr.trig + 1; g.by = pr.by; g.life = GLOBE_GAP;
+      this.ev.push([E.REACT, pr.by, g.trig, g.id]);
+    }
+    this.explode(pr.x, pr.y, pr.z, m, o, pr.wi, (this.mods & MOD.BIGBOOM ? 1.8 : 1) * pr.cr * (pr.trig ? 1.3 : 1), pr, pr.c);
+    if (last) this.caps.delete(pr.grp);
     if (m.flags & F.REACT) {
       // Error 404: the nearest corruption field in reach is used up in a second, wider blast
       const f = this.fields.find((f) => Math.hypot(f.x - pr.x, f.y - pr.y, f.z - pr.z) < f.r + m.rad * 0.5);
@@ -404,6 +427,18 @@ export class Sim {
     const m = pr.m, w = this.w, owner = this.byId(pr.o);
     pr.age += DT; pr.life -= DT;
     if (pr.life <= 0) return this.endProj(pr, true);
+    // a shot that touches somebody's globe sets it off (a little more generously for Easy Fun players)
+    if (this.nsub > 0 && !pr.sub && !m.sub) {
+      const sp = Math.hypot(pr.vx, pr.vy, pr.vz) || 1, len = sp * DT;
+      for (const g of this.proj) {
+        if (!g.sub || g.trig || !g.m.cr) continue;
+        const t = clamp(((g.x - pr.x) * pr.vx + (g.y - pr.y) * pr.vy + (g.z - pr.z) * pr.vz) / sp, 0, len) / sp;
+        if (Math.hypot(pr.x + pr.vx * t - g.x, pr.y + pr.vy * t - g.y, pr.z + pr.vz * t - g.z) > 0.3 + (g.m.psz + m.psz) * 0.5 + (owner && owner.assist >= 2 ? 0.4 : 0)) continue;
+        g.trig = 1; g.by = pr.o; g.life = 0.05;
+        this.ev.push([E.REACT, pr.o, 1, g.id]);
+        return this.endProj(pr, false);
+      }
+    }
     const foe = (q) => q.alive && (q.id !== pr.o ? !(owner && this.ally(owner, q)) : false);
     if (!pr.stuck) {
       if (m.flags & F.HOMING && pr.age > 0.15) {
@@ -449,7 +484,7 @@ export class Sim {
         if (hs) {
           pr.x += dx * tw + nx * 0.03; pr.y += dy * tw + ny * 0.03; pr.z += dz * tw + nz * 0.03;
           if (m.flags & F.STICKY) { pr.stuck = true; pr.vx = pr.vy = pr.vz = 0; this.ev.push([E.PBOUNCE, pr.id, pr.x, pr.y, pr.z, 0, 0, 0]); }
-          else if (pr.bnc > 0 || m.flags & F.NOIMPACT) {
+          else if (pr.bnc > 0 || m.flags & F.NOIMPACT || pr.sub) {
             const dot = pr.vx * nx + pr.vy * ny + pr.vz * nz, e = m.grav ? 0.55 : 1;
             pr.vx = (pr.vx - 2 * dot * nx) * (m.grav ? 0.8 : 1); pr.vy = (pr.vy - 2 * dot * ny) * e; pr.vz = (pr.vz - 2 * dot * nz) * (m.grav ? 0.8 : 1);
             if (pr.bnc > 0) pr.bnc--;
@@ -517,9 +552,19 @@ export class Sim {
       const direct = pr && pr.direct === q;
       if (d >= R || (!direct && !los(this.w, x, y, z, q.x, q.y + h * 0.6, q.z) && !los(this.w, x, y, z, q.x, q.y + 0.15, q.z))) continue;
       const f = direct ? 1 : 1 - d / R, self = q === owner;
-      const l = Math.hypot(dx, dy + 0.6, dz) || 1, kn = m.knock * c * (0.35 + 0.65 * f) * (self ? 1.15 : 1);
-      this.push(q, (dx / l) * kn, ((dy + 0.6) / l) * kn * (m.knock < 0 ? 0.3 : 1) + (m.knock > 0 ? 1.5 * f : 0), (dz / l) * kn);
-      this.damage(q, m.dmg * c * (0.2 + 0.8 * f) * (self ? 0.35 : 1), owner, wi, 0, cx, cy, cz, 0, pr);
+      let amt = m.dmg * c * (0.2 + 0.8 * f) * (self ? 0.35 : 1), kf = 1;
+      if (pr && pr.sub && m.cap) {
+        // the globes of one shot share a damage allowance per victim; the shove shrinks with it, so that six blasts
+        // cannot juggle somebody into the sky once the damage has stopped
+        const cm = this.caps.get(pr.grp) || this.caps.set(pr.grp, new Map()).get(pr.grp), had = cm.get(q.id) || 0, full = amt;
+        amt = Math.min(amt, m.cap * (self ? 0.35 : 1) - had);
+        if (amt <= 0) continue;
+        kf = amt / full;
+        if (q.prot <= 0) cm.set(q.id, had + amt);
+      }
+      const l = Math.hypot(dx, dy + 0.6, dz) || 1, kn = m.knock * c * (0.35 + 0.65 * f) * (self ? 1.15 : 1) * kf;
+      this.push(q, (dx / l) * kn, ((dy + 0.6) / l) * kn * (m.knock < 0 ? 0.3 : 1) + (m.knock > 0 ? 1.5 * f * kf : 0), (dz / l) * kn);
+      this.damage(q, amt, owner, wi, 0, cx, cy, cz, 0, pr);
     }
   }
 
@@ -530,12 +575,17 @@ export class Sim {
     if (by && by.bot && by !== q) amt *= by.bot.dmgScale;        // bots hit softer than people, by skill
     if (this.mode === M.INSTA && by && by !== q) amt = 1000;
     if (this.cfg.training && !q.bot) amt = 0;
+    const wd = by && by !== q && !this.ally(by, q) ? this.defs[wi] : null;
+    // Overcharge: a bonus on the main fire while it lasts
+    if (wd && wd.ocB && by.oc > 0 && amt < 900 && (!pr || (pr.mi === 0 && !pr.sub))) amt *= 1 + wd.ocB / 100;
     let absorbed = 0;
     if (q.armor > 0 && amt < 900) { absorbed = Math.min(q.armor, amt * 0.5); q.armor -= absorbed; }
     const dealt = Math.max(0, amt - absorbed);
     q.hp -= dealt;
     q.hurtT = 5;
     if (by && by !== q) { q.lastBy = by.id; q.lastByT = 8; }
+    // ...and damage dealt to enemies fills the core (never while it is running, never from walls or friends)
+    if (wd && wd.en && by.alive && by.oc <= 0 && (by.en += Math.min(150, dealt + absorbed) * wd.en) >= 100) { by.en = 0; by.oc = wd.ocT; this.ev.push([E.OC, by.id, 1]); }
     const dead = q.hp <= 0;
     this.ev.push([E.HIT, q.id, by ? by.id : 255, Math.min(255, Math.round(dealt + absorbed)), flags | (dead ? 2 : 0) | (absorbed ? 4 : 0), x, y, z]);
     if (dead) this.kill(q, by, wi, flags, dist, pr);
@@ -636,6 +686,7 @@ export class Sim {
       const hi = (this.tick & (HIST - 1)) * 3;
       p.hist[hi] = p.x; p.hist[hi + 1] = p.y; p.hist[hi + 2] = p.z;
       if (p.multiT > 0) p.multiT -= DT;
+      if (p.oc > 0 && (!p.alive || (p.oc -= DT) <= 0)) { p.oc = 0; this.ev.push([E.OC, p.id, 0]); }
       if (p.hkT > 0) p.hkT -= DT;
       if (p.dtT > 0) p.dtT -= DT;
       if (p.lastByT > 0) p.lastByT -= DT;

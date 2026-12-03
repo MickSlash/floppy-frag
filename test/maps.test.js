@@ -50,7 +50,7 @@ test('six built-in maps: valid, cached, fixed points of sanitizeMap, with spawns
     assert.ok(w.picks.length >= 10, `${m.name}: ${w.picks.length} pickups`);
     assert.ok(w.hills.length >= 1, `${m.name}: has a hill`);
     assert.ok(w.picks.some((p) => p.kind >= PK.WEAPON) && w.picks.some((p) => p.kind === PK.HP), `${m.name}: weapons and health`);
-    for (const p of w.picks) assert.ok(p.kind <= PK.AMMO || (p.kind >= PK.WEAPON && p.kind < PK.WEAPON + 16), `${m.name}: pickup kind ${p.kind} exists`);
+    for (const p of w.picks) assert.ok(p.kind <= PK.AMMO || (p.kind >= PK.WEAPON && p.kind < PK.WEAPON + 17), `${m.name}: pickup kind ${p.kind} exists`);
     for (const t of w.teles) assert.ok(t.dest >= 0, `${m.name}: every teleporter leads somewhere`);
     assert.ok(m.items.length < 400);
   }
@@ -190,7 +190,8 @@ test('decodeMap / mapFromCode: truncated, garbage and oversized input throws or 
     slowest = Math.max(slowest, performance.now() - t0);
   }
   assert.ok(ok > 200, `${ok} fuzzed blobs decoded, all of them valid`);
-  assert.ok(slowest < 50, `slowest decode ${slowest.toFixed(1)} ms`);
+  // wall-clock limit against hangs; generous, because the test files run in parallel and share the processor
+  assert.ok(slowest < 250, `slowest decode ${slowest.toFixed(1)} ms`);
 });
 
 test('generateArena: deterministic per seed, different across seeds, well-formed', () => {

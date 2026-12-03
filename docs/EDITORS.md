@@ -65,7 +65,7 @@ No drag handles for resizing (steppers and keys only). Jump pads are always 0.2 
 A weapon is a set of numbers and switches; behaviours are combined, never programmed.
 
 ### What can be changed
-- **Looks**: name, colour, one of 12 body shapes (including the Redline rifle, the ARC-X arc crossbow, the SPIKE-X launcher and the Data Bomb device), size, 12 optional parts (scope, stock, magazine,
+- **Looks**: name, colour, one of 13 body shapes (including the Redline rifle, the ARC-X arc crossbow, the SPIKE-X launcher, the Data Bomb device and the Volt rifle), size, 12 optional parts (scope, stock, magazine,
   drum, fins, tanks, muzzle ring, antenna, coils, stripe, spike, duck mascot). The 3D preview
   rotates by itself or by dragging.
 - **Ammo**: clip size, spare ammo (0 = endless), reload time.
@@ -83,11 +83,16 @@ A weapon is a set of numbers and switches; behaviours are combined, never progra
   collision knockback, automatic spike reload and tether time), **leaves a corruption field**, **reacts with a field**
   (Error 404), and the chance of a **random party event**. In the ammo section, **dynamic display** makes the special
   button switch between the two modes instead of firing the second. Controls that do not apply to a type are hidden.
-  The full list of components is in [WEAPONS.md](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-4).
+  A flying shot that explodes can also **release globes** (how many, the damage limit per player for the whole shot,
+  and how far a chain reaction reaches from globe to globe). In the ammo section the special fire can have **its own
+  rounds and cooldown**, and the weapon can have a **core that fills with hits** (energy per damage point, Overcharge
+  duration and damage bonus).
+  The full lists of components are in [WEAPONS.md](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-4)
+  and [further down there](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-5).
 - **Sound**: tone, start pitch, end pitch, length, noise, with a Listen button.
 
 ### Power budget
-`sanitizeWeapon()` clamps every value and limits `damage × shots × rate × explosion factor × chain factor
+`sanitizeWeapon()` clamps every value and limits `damage × shots × globes × rate × explosion factor × chain factor
 (1 + 0.45 per jump) × perfect-charge factor ÷ ammo per shot` (a charged mode counts as firing at most once per
 charge time) so that custom weapons stay absurd but playable. When the budget lowers the damage the
 editor shows the real value and says so. The same function runs on the server for every weapon a

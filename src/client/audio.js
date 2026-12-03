@@ -136,6 +136,13 @@ export class Sound {
       case 'load': T({ w: 4, f0: 700, f1: 1500, d: 0.05, v: 0.25, bp: 1, t: 0.12 }); T({ w: 1, f0: 500, f1: 900, d: 0.06, v: 0.2, t: 0.24 }); break;
       // Data Bomb: mode switch / power on (three modem tones), countdown beep, corruption, Error 404, Critical Bug
       case 'modesw': [1200, 2100, 1650].forEach((f, i) => T({ w: 1, f0: f, f1: f, d: 0.045, v: 0.18, t: i * 0.045 })); break;
+      // VOLT-CLUSTER: launcher thump, shell opening, globes (first low, then climbing), chain reaction scale, overcharge on / off
+      case 'launch': T({ w: 0, f0: 260, f1: 70, d: 0.22, v: 0.5 }); T({ w: 4, f0: 500, f1: 120, d: 0.12, v: 0.3 }); break;
+      case 'split': T({ w: 4, f0: 1800, f1: 600, d: 0.12, v: 0.4, bp: 1 }); for (let i = 0; i < 3; i++) T({ w: 3, f0: 1200 + i * 300, f1: 900 + i * 300, d: 0.05, v: 0.18, t: i * 0.03 }); break;
+      case 'pop': { const f = k ? 196 * Math.pow(1.122, Math.min(9, k)) : 98; T({ w: k ? 3 : 0, f0: f * 2, f1: f, d: k ? 0.14 : 0.3, v: k ? 0.3 : 0.55 }); T({ w: 4, f0: k ? 900 : 300, f1: 40, d: k ? 0.12 : 0.3, v: k ? 0.3 : 0.6 }); break; }
+      case 'chain': { const f = 523 * Math.pow(1.122, Math.min(12, k * 2 - 2)); T({ w: 3, f0: f, f1: f, d: 0.16, v: 0.32 }); T({ w: 0, f0: f * 2, f1: f * 2, d: 0.22, v: 0.2, t: 0.03 }); break; }
+      case 'ocon': [392, 523, 659, 784, 1047].forEach((f, i) => T({ w: 1, f0: f, f1: f * 1.02, d: 0.12, v: 0.22, t: i * 0.05 })); T({ w: 2, f0: 110, f1: 440, d: 0.45, v: 0.25 }); break;
+      case 'ocoff': T({ w: 2, f0: 440, f1: 90, d: 0.4, v: 0.22 }); T({ w: 3, f0: 660, f1: 330, d: 0.15, v: 0.15, t: 0.1 }); break;
       case 'beep': T({ w: 1, f0: 880 * k, f1: 880 * k, d: 0.05, v: 0.22 }); break;
       case 'data': T({ w: 1, f0: 1600, f1: 60, d: 0.35, v: 0.35 }); for (let i = 0; i < 5; i++) T({ w: 3, f0: 2400 - i * 380, f1: 2400 - i * 380, d: 0.04, v: 0.18, t: i * 0.035 }); break;
       case 'corrupt': for (let i = 0; i < 6; i++) T({ w: 2, f0: 1800 - i * 250, f1: 300 + i * 90, d: 0.09, v: 0.2, t: i * 0.05 }); T({ w: 4, f0: 4000, f1: 200, d: 0.5, v: 0.25, bp: 1 }); break;

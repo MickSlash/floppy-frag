@@ -41,7 +41,7 @@ export class Room {
     // bring the newcomer up to date: roster, taken pickups, live projectiles
     for (const q of sim.players) c.pre.push([E.INFO, q.id, (q.bot ? 1 : 0) | (q.mob ? 2 : 0) | (q.bot ? q.bot.pers << 2 : 0), q.team, q.hue, q.name]);
     sim.picks.forEach((k, i) => { if (k.t > 0) c.pre.push([E.PICK, 255, i, k.kind]); });
-    for (const pr of sim.proj) c.pre.push([E.PSPAWN, pr.id, pr.o, pr.wi, pr.mi, pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz, pr.k]);
+    for (const pr of sim.proj) c.pre.push([E.PSPAWN, pr.id, pr.o, pr.wi, pr.mi | (pr.sub ? 2 : 0), pr.x, pr.y, pr.z, pr.vx, pr.vy, pr.vz, pr.k]);
     for (const t of sim.teth) c.pre.push([E.HOOK, t.o, t.v]);
     for (const f of sim.fields) c.pre.push([E.FIELD, f.x, f.y, f.z, f.r, f.t, f.wi]);
   }

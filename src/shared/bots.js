@@ -28,7 +28,7 @@ export function newBrain(pers, skill, rnd) {
   return {
     pers: pers | 0, skill, rnd, path: null, pi: 0, goalT: 0, goalKind: 0, tgt: -1, vis: false, seenT: 0, sx: 0, sy: 0, sz: 0,
     react: 0, errY: 0, errP: 0, errT: 0, tErrY: 0, tErrP: 0, strafe: 1, strafeT: 0, think: rnd() * 0.2, stuckT: 0, lx: 0, lz: 0,
-    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 28 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
+    burstT: 0, lobT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 30 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
     cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 },
   };
 }
@@ -112,6 +112,7 @@ function decide(sim, p, b) {
       const d = sim.defs[i];
       if (p.mag[i] < d.modes[0].cost && d.res && !p.res[i] && !sim.inf) continue;
       let sc = weaponScore(d, tgt ? dist : 15) * b.taste[i];      // every bot has favourite toys
+      if (i === p.wi && p.oc > 0) sc *= 2;                         // an overcharged weapon stays in the hands
       if (b.pers === PERS.SNIPER && d.modes[0].spread < 1 && d.modes[0].k !== K.PROJ) sc *= 1.6;
       if (b.pers === PERS.CHAOTIC) sc *= 0.4 + rnd() * 1.6 + (d.modes[0].rad ? 0.5 : 0);
       if (sc > bs) { bs = sc; bw = i; }
@@ -150,7 +151,7 @@ function decide(sim, p, b) {
   }
   // grab something useful that is close by, even in the middle of a fight
   let owned = 0;
-  for (let i = 0; i < 28; i++) owned += (p.own >>> i) & 1;
+  for (let i = 0; i < 30; i++) owned += (p.own >>> i) & 1;
   if (!p.mob && b.goalKind !== 2 && (owned < 3 || rnd() < 0.3)) {
     const k = nearestPickup(sim, p, (kind) => (kind >= PK.WEAPON ? !((p.own >>> (kind - PK.WEAPON)) & 1) && sim.mode !== M.GG && sim.mode !== M.INSTA && !(sim.mods & 36) : kind === PK.ARMOR ? p.armor < 50 : kind === PK.MEGA));
     if (k && Math.hypot(k.x - p.x, k.z - p.z) < (owned < 3 ? 26 : 12) && plan(sim, p, b, k.x, k.y, k.z, 2, 5)) return;
@@ -237,6 +238,16 @@ export function botThink(sim, p) {
     const o = sim.byId(f.o), dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz);
     if (o !== p && !(o && sim.ally(o, p)) && d < f.r + 1.5 && Math.abs(p.y - f.y) < f.r) { mx += dx / (d || 1) * 2; mz += dz / (d || 1) * 2; }
   }
+  // ---- cluster launcher (special fire with its own rounds): the bot aims the lob for a moment before letting go
+  const lobM = def.am2 && def.modes[1] && def.modes[1].k === K.PROJ ? def.modes[1] : null, lobOk = lobM && p.am2[p.wi] > 0 && p.cd2 <= 0;
+  let lobNow = false;
+  if (b.lobT > 0) b.lobT -= DT;
+  // ---- live globes on the ground are plain to see: step out of their blast (from Easy up)
+  if (s >= 1 && sim.nsub > 0) for (const g of sim.proj) {
+    if (!g.sub) continue;
+    const dx = p.x - g.x, dz = p.z - g.z, d = Math.hypot(dx, dz);
+    if (d < g.m.rad + 1.5 && Math.abs(p.y - g.y) < 3) { mx += dx / (d || 1) * 2.5; mz += dz / (d || 1) * 2.5; }
+  }
   // ---- incoming spikes: good bots sidestep a hook that is flying at them (the better the bot, the more often)
   if (p.ground && rnd() < tab('dodge', s) * 0.25) for (const pr of sim.proj) {
     if (!(pr.m.flags & F.HOOK) || pr.o === p.id) continue;
@@ -245,11 +256,18 @@ export function botThink(sim, p) {
   }
   if (tgt && tgt.alive && b.vis) {
     const sc = sim.ph.scale;
-    let tx = tgt.x - p.x, ty = tgt.y + (m.rad > 1.5 && tgt.ground ? 0.1 : 1.15) * sc - sim.eyeY(p), tz = tgt.z - p.z;
+    const am = b.lobT > 0 && lobM ? lobM : m;                           // what the aim is computed for
+    let tx = tgt.x - p.x, ty = tgt.y + (am.rad > 1.5 && tgt.ground ? 0.1 : 1.15) * sc - sim.eyeY(p), tz = tgt.z - p.z;
     const dist = Math.hypot(tx, ty, tz) || 1;
-    if (m.k === K.PROJ && s >= 1) {
-      const t = Math.min(1.2, dist / m.spd) * clamp(s / 3, 0.3, 1);     // lead moving targets
-      tx += tgt.vx * t; tz += tgt.vz * t; ty += 0.5 * PH.grav * m.grav * t * t * 1.0;
+    if (am.k === K.PROJ && s >= 1) {
+      const t = Math.min(1.2, dist / am.spd) * clamp(s / 3, 0.3, 1);    // lead moving targets
+      tx += tgt.vx * t; tz += tgt.vz * t; ty += 0.5 * PH.grav * am.grav * t * t * 1.0;
+    }
+    // Chain Reaction (Hard and up): one of my own globes is lying next to the target, so shoot the globe instead
+    if (s >= 3 && lobM && lobM.cr && b.lobT <= 0 && sim.nsub > 0) for (const g of sim.proj) {
+      if (!g.sub || g.o !== p.id || g.trig || g.life < 0.25 || Math.hypot(g.x - tgt.x, g.z - tgt.z) > g.m.rad * 1.2) continue;
+      tx = g.x - p.x; ty = g.y - sim.eyeY(p); tz = g.z - p.z;
+      break;
     }
     b.errT -= DT;
     if (b.errT <= 0) {
@@ -274,6 +292,13 @@ export function botThink(sim, p) {
       else b.strafe = -b.strafe;
     }
     if (b.pers === PERS.COWARD || b.pers === PERS.SNIPER) sprint = false;
+  } else if (tgt && lobOk && s >= 2 && !sim.cfg.training && b.seenT < tab('mem', s) - 0.3 && b.seenT > tab('mem', s) - 1.6
+    && Math.hypot(b.sx - p.x, b.sz - p.z) > Math.max(7, lobM.rad * 2.5) && Math.hypot(b.sx - p.x, b.sz - p.z) < 22) {
+    // the target has just slipped out of sight: lob the cluster at the passage it took (Normal and up)
+    const tx = b.sx - p.x, tz = b.sz - p.z, d = Math.hypot(tx, tz), t = d / lobM.spd;
+    wantYaw = Math.atan2(tz, tx);
+    wantPitch = Math.atan2(b.sy + 0.2 - sim.eyeY(p) + 0.5 * PH.grav * lobM.grav * t * t, d);
+    lobNow = Math.abs(angDiff(p.yaw, wantYaw)) + Math.abs(p.pitch - wantPitch) < 0.12;
   } else if (lookX || lookZ) {
     wantYaw = Math.atan2(lookZ, lookX);
     if (tgt && !b.vis) { /* looking where we are going while hunting */ }
@@ -297,6 +322,7 @@ export function botThink(sim, p) {
   } else if (canFire && !sim.cfg.training && !p.oh && !b.cooling) {
     b.burstT -= DT;
     if (b.burstT < -tab('hold', s) * (1 + rnd())) b.burstT = 0.4 + rnd() * 0.8;
+    if (p.oc > 0 && s >= 1) b.burstT = Math.max(b.burstT, 0.3);      // overcharged: no pauses while it lasts
     if (b.burstT > 0) {
       const window = (sim.tick + p.id * 37) % 240 < 40;
       // a charged special is worth it at medium range (never where its own blast would hurt), or to dump heat-free damage
@@ -316,6 +342,13 @@ export function botThink(sim, p) {
         const want = s < 1 || !alt ? p.sel : field ? (s >= 2 ? 0 : p.sel) : near >= 2 || ((b.pers === PERS.CHAOTIC || b.pers === PERS.SUPPORT) && window) ? 1 : 0;
         useAlt = false;
         if (want !== p.sel) { hold = true; if (b.fireTog ^= 1) cmd.b |= B.ALT; }
+      } else if (lobM) {
+        // cluster shell: for a group, or now and then for a lone target; never where the globes would land on the bot itself.
+        // Beginners never use it. The aim switches to the lob first, the shell goes a moment later.
+        let near = 0;
+        for (const q of sim.players) if (q.alive && q !== p && !sim.ally(p, q) && Math.hypot(q.x - tgt.x, q.z - tgt.z) < lobM.rad * 2) near++;
+        if (s >= 1 && lobOk && b.lobT <= 0 && dist3 > lobM.rad * 2.2 && dist3 < 26 && (near >= 2 || (window && (s >= 2 || rnd() < 0.02)))) b.lobT = 0.55;
+        useAlt = lobOk && b.lobT > 0 && b.lobT < 0.3;
       } else if (hook && alt) {
         // hook the lone target in reach; empty the magazine instead when it is too close, already immune, or there is a crowd
         let near = 0;
@@ -338,6 +371,7 @@ export function botThink(sim, p) {
     cmd.f = Math.round((mx * cy + mz * sy) * 127);
     cmd.s = Math.round((-mx * sy + mz * cy) * 127);
   }
+  if (lobNow) cmd.b |= B.ALT;
   if (wantJump) cmd.b |= B.JUMP;
   if (sprint || (!tgt && b.goalKind !== 5 && s >= 1)) cmd.b |= B.SPRINT;
   return cmd;

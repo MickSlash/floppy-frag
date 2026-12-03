@@ -157,6 +157,20 @@ export class Hud {
     if (me.alive && (me.tb || me.hk >= 0)) this.text(me.tb ? '⛓ ' + t('reeling') : '⚠ ' + t('caught'), cx, cy + 40 * u, 16, me.tb ? '#b6ff5a' : '#ffb347', 'center');
     // two-protocol device: which one is selected (number, shape and colour all differ)
     if (me.alive && def && def.tog) this.text((me.sel ? '◆ 21 ' : '■ 20 ') + t('proto' + me.sel), W - 28 * u, H - 96 * u, 15, me.sel ? '#ff7ad9' : '#5fe8ff', 'right');
+    // special fire with its own rounds: one pip per round (shape and colour change when spent), the wait in seconds and as a bar
+    if (me.alive && def && def.am2) {
+      const n = game.inf ? def.am2 : me.am2[me.wi], x = W - 28 * u, y = H - 96 * u, cd = n ? me.cd2 : 0;
+      this.text('◉'.repeat(n) + '○'.repeat(def.am2 - n) + (cd > 0 ? '  ' + t('wait') + ' ' + cd.toFixed(1) + ' s' : ''), x, y, 16, !n ? '#ff5a4d' : cd > 0 ? '#ffb347' : '#b8fff4', 'right');
+      if (cd > 0) this.bar(x - 120 * u, y + 6 * u, 120 * u, 5 * u, 1 - cd / def.cd2, '#ffb347');
+    }
+    // core energy: fills with hits; when full it becomes the Overcharge countdown
+    if (me.alive && def && def.en) {
+      const oc = me.oc > 0, x = W - 148 * u, y = H - 128 * u;
+      this.bar(x, y, 120 * u, 8 * u, oc ? me.oc / (def.ocT || 1) : me.en / 100, oc ? ((performance.now() / 160 | 0) & 1 ? '#ffffff' : '#b8fff4') : '#3fe0c0');
+      this.text(oc ? '⚡ ' + t('ocbar') + ' ' + me.oc.toFixed(1) + ' s' : '⚡ ' + t('energy') + ' ' + Math.round(me.en) + '%', W - 28 * u, y - 6 * u, 13, oc ? '#ffffff' : '#b8fff4', 'right');
+      if (oc) this.text('⚡ ' + t('ocbar') + ' +' + def.ocB + '%  ' + me.oc.toFixed(1) + ' s', cx, cy + 60 * u, 15, '#b8fff4', 'center');
+    }
+    if (game.chainT > 0) { g.globalAlpha = Math.min(1, game.chainT * 2); this.text('⛓ ' + t('chainx') + ' ×' + game.chainN, cx, cy - 58 * u, 20, '#b8fff4', 'center'); g.globalAlpha = 1; }
     if (gl) this.text('▚ ' + t(game.hard && me.assist < 2 ? 'swapped' : 'glitched'), cx, cy + 78 * u, 15, '#ff7ad9', 'center');
     if (game.ban) { const b = game.ban; g.globalAlpha = Math.min(1, b.t * 2); this.text(t(b.key), cx, cy - 92 * u, 34 * (b.t > 1.3 ? 1 + (b.t - 1.3) * 2 : 1), b.col, 'center'); g.globalAlpha = 1; }
     if (game.perfT > 0) { g.globalAlpha = Math.min(1, game.perfT * 2); this.text('◆ ' + t('perfect'), cx, cy - 58 * u, 24 * (game.perfT > 1.3 ? 1 + (game.perfT - 1.3) * 1.5 : 1), '#b8ffd9', 'center'); g.globalAlpha = 1; }

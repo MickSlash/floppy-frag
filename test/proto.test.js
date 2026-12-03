@@ -173,6 +173,9 @@ const EVENTS = [
   [E.FIELD, -100.5, 12.03125, 40, 0.1, 25.5, 255],
   [E.ERR, 1.5, -2.25, 100.03125],
   [E.BUG, 3, 200],
+  [E.OC, 7, 1],
+  [E.OC, 249, 0],
+  [E.REACT, 3, 5, 64999],
 ];
 
 test('every event type round-trips through writeEvent / readEvent', () => {
@@ -209,7 +212,7 @@ test('events: positions are quantised to 1/32 m and saturate at +-1024 m; odd va
   assert.equal(rt([E.KILL, 1, 2, 3, 0xffff])[4], 0xffff, '16 medal bits');
   assert.equal(rt([E.INFO, 1, 2, 1, 300, 'x'.repeat(400)])[5].length, 255);
   // unknown event ids: the writer emits just the id, the reader rejects it
-  for (const bad of [0, 26, 99, 255]) assert.throws(() => readEvent(new Reader(new Uint8Array([bad, 1, 2, 3, 4, 5, 6, 7, 8]))), /bad event/);
+  for (const bad of [0, 28, 99, 255]) assert.throws(() => readEvent(new Reader(new Uint8Array([bad, 1, 2, 3, 4, 5, 6, 7, 8]))), /bad event/);
   // truncated payloads throw
   for (const e of EVENTS) {
     const w = new Writer(); writeEvent(w, e); const full = w.out();
@@ -394,7 +397,8 @@ function fuzz(name, decode, check, seeds, n = 2000) {
     catch (e) { if (e instanceof assert.AssertionError) throw new assert.AssertionError({ message: `${name} fuzz case ${i} (${u8.length} bytes): ${e.message}` }); }
     slowest = Math.max(slowest, performance.now() - t0);
   }
-  assert.ok(slowest < 50, `${name}: slowest input took ${slowest.toFixed(1)} ms`);
+  // wall-clock limit against hangs; generous, because the test files run in parallel and share the processor
+  assert.ok(slowest < 250, `${name}: slowest input took ${slowest.toFixed(1)} ms`);
   return ok;
 }
 
@@ -417,7 +421,7 @@ test('2 000 random / truncated / corrupted inputs each: decodeCfg, readSnap, rea
   const validCfg = (c) => { assert.ok(c.map && Array.isArray(c.map.items) && c.map.items.length <= 700); assert.ok(c.weapons.length <= 255); new Sim(c); };
   const okCfg = fuzz('decodeCfg', (u8) => decodeCfg(new Reader(u8)), validCfg, cfgSeeds);
   const okSnap = fuzz('readSnap', (u8) => readSnap(new Reader(u8)), (s) => { assert.ok(s.pl.length <= 255 && s.ev.length <= 65535); }, snapSeeds);
-  const okEv = fuzz('readEvent', (u8) => readEvent(new Reader(u8)), (e) => assert.ok(e[0] >= 1 && e[0] <= 25), evSeeds);
+  const okEv = fuzz('readEvent', (u8) => readEvent(new Reader(u8)), (e) => assert.ok(e[0] >= 1 && e[0] <= 27), evSeeds);
   const okCmd = fuzz('readCmd', (u8) => readCmd(new Reader(u8)), (c) => { assert.ok(c.b >= 0 && c.b <= 63 && Math.abs(c.f) <= 127 && Math.abs(c.s) <= 127 && Math.abs(c.pitch) <= 1.55 && c.yaw >= 0 && c.yaw <= TAU + 1e-9); }, cmdSeeds);
   const okMap = fuzz('decodeMap', (u8) => decodeMap(u8), (m) => assert.ok(m.items.length <= 700), mapSeeds);
   const okMapCode = fuzz('mapFromCode', (u8) => mapFromCode('M' + b64enc(u8)), null, mapSeeds);

@@ -1,8 +1,10 @@
-# FLOPPY FRAG network protocol (version 6)
+# FLOPPY FRAG network protocol (version 7)
 
 Version history: 3 first release · 4 charge and heat state, projectile charge, `VENT` event (R-144 Redline) ·
 5 `CHAIN` event (ARC-X Emerald Storm), weapon format 3 ·
-6 tether, protocol and glitch state in the own block, events 20–25 (SPIKE-X, Data Bomb), weapon format 4, up to 28 weapons.
+6 tether, protocol and glitch state in the own block, events 20–25 (SPIKE-X, Data Bomb), weapon format 4, up to 28 weapons ·
+7 special-fire rounds, cooldown, core energy and Overcharge time in the own block, events 26–27, the globe bit of
+`PSPAWN`, `PEND` code 2 (VOLT-CLUSTER), weapon format 5, up to 30 weapons.
 
 Source of truth: `src/shared/defs.js` (ids, constants), `src/shared/proto.js` (byte layouts),
 `src/shared/room.js` (match logic), `src/server/server.js` (lobby), `src/server/ws.js` (transport).
@@ -150,7 +152,7 @@ u8  skill*10
 u8  bots
 u32 seed
 blob map        binary map (below)
-u8  nWeapons    12 built-ins + custom ones (max 24)
+u8  nWeapons    17 built-ins + custom ones (max 30)
 nWeapons × blob weapon
 ```
 
@@ -158,10 +160,13 @@ Binary map (`encodeMap`): `u8 version=1 | u8 theme | str name | u32 seed | u16 n
 `u8 type | i16 x*2 | i16 y*2 | i16 z*2 | u8 sx*2 | u8 sy*2 (0 for jump pads) | u8 sz*2 | u8 rot|(col<<2) | u8 arg`.
 At most 700 items. A map share code is `'M'` + base64url of these bytes.
 
-Binary weapon (`encodeWeapon`): `u8 version=4 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
-u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 tog | u8 nModes (1–2) | nModes × 34 bytes`. Decoders also accept
+Binary weapon (`encodeWeapon`): `u8 version=5 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
+u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 tog | u8 am2 | u8 cd2*10 | u8 en*20 | u8 ocT*10 | u8 ocB |
+u8 nModes (1–2) | nModes × 37 bytes`. Decoders also accept
 version 1 (no heat/cool bytes, 25-byte modes), version 2 (26-byte modes: adds `chg`) and version 3 (28-byte modes:
-adds `chain` and `pc`; no `tog` byte). Version 4 adds `pull`, `combo`, `ck`, `al`, `dur`, `bug`. The 34 mode bytes are the fields of the `MF` table in
+adds `chain` and `pc`; no `tog` byte). Version 4 adds `pull`, `combo`, `ck`, `al`, `dur`, `bug` (34-byte modes). Version 5 adds the five header bytes
+after `tog` (special-fire rounds, their cooldown, energy per damage point, Overcharge seconds and bonus %) and the
+mode fields `sub`, `cap`, `cr`. The 37 mode bytes are the fields of the `MF` table in
 `src/shared/weapons.js`, in order, each `round(value * scale)` (`knock` is signed). A weapon share code is `'W'` +
 base64url of these bytes.
 
@@ -227,7 +232,8 @@ f32 cd          fire cooldown
 f32 rl          reload timer
 f32 sw          switch timer
 u8  fh          fire buttons held on the previous tick (1 fire, 2 alt; for semi-auto weapons),
-                4 = charge lock (after an automatic release the button must be let go first)
+                4 = charge lock (after an automatic release the button must be let go first),
+                8 = a special-fire press is waiting for the weapon to be ready
 u8  prot*20     spawn protection seconds (rounded up)
 u8  respawn*20  respawn timer seconds (rounded up)
 f32 heat        heat gauge 0-100
@@ -236,9 +242,13 @@ f32 ch          seconds of charge held so far (0 = not charging)
 u8  tether      0 none, 255 = this player's cable is out (weapon busy), n+1 = hooked by player n
 u8  pull*4      current reel-in speed in m/s (the hooked client predicts the same pull)
 u8  gl*20       seconds of glitch left (corruption field)
+u8  am2         special-fire rounds left for the weapon in hand
+u8  cd2*10      special-fire cooldown, seconds (rounded up)
+u8  en*2        core energy 0-100 %
+u8  oc*20       Overcharge seconds left (rounded up)
 [if flags & 8]
 u32 own         bitmask of owned weapons
-for each set bit i in 0..27: u8 mag[i] | u16 res[i]
+for each set bit i in 0..29: u8 mag[i] | u16 res[i]
 ```
 
 The ammo block is sent in the first snapshot and whenever the weapon or magazine changes.
@@ -276,8 +286,8 @@ count × { u8 type | payload }
 | 2 | HIT | `u8 victim, u8 attacker, u8 damage, u8 flags (1 head, 2 kill, 4 armor), pos` — only sent to the two players involved, except kills |
 | 3 | KILL | `u8 killer (255 = world), u8 victim, u8 weapon (255 = none), u16 medals` |
 | 4 | BOOM | `pos, u8 radius*10, u8 weapon (255 = none)` |
-| 5 | PSPAWN | `u16 projectile, u8 owner, u8 weapon, u8 mode, pos, vel, u8 charge` — charge × 255; 255 on a perfect-charge mode means "perfect" |
-| 6 | PEND | `u16 projectile, pos, u8 how (0 fizzle, 1 explode)` |
+| 5 | PSPAWN | `u16 projectile, u8 owner, u8 weapon, u8 mode, pos, vel, u8 charge` — charge × 255; 255 on a perfect-charge mode means "perfect". `mode` bit 0 is the weapon mode, bit 1 marks a globe released by a cluster shell |
+| 6 | PEND | `u16 projectile, pos, u8 how (0 fizzle, 1 explode, 2 a cluster shell opened: its globes follow as PSPAWN)` |
 | 7 | PBOUNCE | `u16 projectile, pos, vel` |
 | 8 | PICK | `u8 player (255 = already taken when you joined), u16 pickupIndex, u8 kind` |
 | 9 | PRESP | `u16 pickupIndex` |
@@ -297,6 +307,8 @@ count × { u8 type | payload }
 | 23 | FIELD | `pos, u8 radius*10, u8 seconds*10, u8 weapon` — a corruption field (also sent on join) |
 | 24 | ERR | `pos` — Error 404 at that field |
 | 25 | BUG | `u8 kind, u8 seed` — Critical Bug: 0 moon gravity, 1 giant heads, 2 holographic ducks, 3 pixel people; lasts 8 s |
+| 26 | OC | `u8 player, u8 on` — that player's Overcharge started (1) or ended (0) |
+| 27 | REACT | `u8 player, u8 link, u16 projectile` — Chain Reaction: the globe was set off early; `player` shot the first one, `link` counts 1, 2, 3… along the chain |
 
 `HIT` flag 8 marks the contact hit of a tether.
 

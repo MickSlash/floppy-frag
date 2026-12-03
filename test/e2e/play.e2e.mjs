@@ -102,6 +102,7 @@ try {
     });
     void wdef;
     await A.waitForFunction(() => window.FF.net.lobby.cfg.custom === true);
+    await B.waitForFunction(() => window.FF.net.lobby.cfg.custom === true, null, { timeout: 5000 }).catch(() => {});
     c.eq((await state(B)).lobby.cfg.mapName, 'Alice Arena', 'the joiner sees the custom map name in the lobby');
     const weapon = await A.evaluate(async () => {
       const FF = window.FF;
@@ -129,7 +130,7 @@ try {
     await pump([A, B], 2500);
     let a = await state(A), b = await state(B);
     c.ok(a.map === 'Alice Arena' && b.map === 'Alice Arena', 'both clients play on the custom map');
-    c.ok(a.defs === 17 && b.defs === 17 && b.lastDef.name === 'Duck Hose' && b.lastDef.modes[0].ps === 3 && b.lastDef.modes[0].bnc === 3, 'the custom weapon reached the other client intact');
+    c.ok(a.defs === 18 && b.defs === 18 && b.lastDef.name === 'Duck Hose' && b.lastDef.modes[0].ps === 3 && b.lastDef.modes[0].bnc === 3, 'the custom weapon reached the other client intact');
     c.eq(a.ents.length, 4, 'two humans + two bots = four players');
     c.ok(b.ents.find((e) => e.name === 'Alice' && !e.bot) && a.ents.find((e) => e.name === 'Bob' && !e.bot), 'each client sees the other human');
     // Bob's interpolated view of Alice must track where Alice really is (100-150 ms behind)
@@ -273,8 +274,9 @@ try {
     const auto = await p.evaluate(() => {
       const FF = window.FF, g = FF.game;
       FF.input.touches.clear();                               // make sure no finger is on FIRE
-      let fired = 0;
+      let fired = 0; const dg = { tgt: 0, on: 0, dead: 0, empty: 0, rl: 0 }; window.__dg = dg;
       for (let i = 0; i < 1500 && !fired; i++) {
+        dg.tgt += !!g.target; dg.on += !!g.onTarget; dg.dead += !g.me.alive; dg.empty += !g.me.mag[g.me.wi]; dg.rl += g.me.rl > 0; dg.wi = g.me.wi; dg.set = FF.set.autofire + '/' + g.cfg.maxAssist; dg.td = g.tDist;
         const e = g.target;                                   // only enemies actually in view count
         if (!e) g.yaw += 0.06;
         if (e && g.me.alive) { g.yaw = Math.atan2(e.z - g.me.z, e.x - g.me.x); g.pitch = Math.atan2(e.y + 1.1 - (g.me.y + 1.6), Math.hypot(e.x - g.me.x, e.z - g.me.z)); }
@@ -284,7 +286,7 @@ try {
       }
       return fired;
     });
-    c.ok(auto, 'Easy Fun auto-fire shoots by itself when the crosshair is on an enemy');
+    c.ok(auto, 'Easy Fun auto-fire shoots by itself when the crosshair is on an enemy ' + JSON.stringify(await p.evaluate(() => window.__dg)));
     // pause button and safe-area aware layout
     const pb = await p.evaluate(() => { const r = document.querySelector('[data-b=pause]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pb.x, y: pb.y, id: 5 }] });

@@ -75,10 +75,14 @@ test('sanitizer: hook fields only on hook projectiles; a hook never explodes; th
 test('weapon format: a version-3 code (before hooks and protocols) still loads, with the new fields at zero', () => {
   const d = sanitizeWeapon({ name: 'Old', mag: 6, reload: 1.5, modes: [{ k: 1, dmg: 30, rate: 2, spd: 40, rad: 2 }] });
   const v4 = encodeWeapon(d), nameEnd = 1 + 1 + d.name.length, head = nameEnd + 2 + 1 + 1 + 2 + 1 + 2 + 1 + 2;   // ...heat, cool
-  assert.equal(v4[0], 4); assert.equal(v4[head], 0, 'tog byte');
-  const v3 = [...v4.subarray(0, head), ...v4.subarray(head + 1, v4.length - 6)]; v3[0] = 3;
+  assert.equal(v4[0], 5); assert.equal(v4[head], 0, 'tog byte');
+  // v3: no tog byte, no v5 header bytes, and the mode ends before its six v4 and three v5 bytes
+  const v3 = [...v4.subarray(0, head), ...v4.subarray(head + 6, v4.length - 9)]; v3[0] = 3;
   assert.deepEqual(decodeWeapon(new Uint8Array(v3)), d);
-  assert.throws(() => decodeWeapon(new Uint8Array([5, ...v4.subarray(1)])));
+  // v4 (SPIKE-X / Data Bomb era): tog byte, no v5 header bytes, no v5 mode bytes
+  const old4 = [...v4.subarray(0, head + 1), ...v4.subarray(head + 6, v4.length - 3)]; old4[0] = 4;
+  assert.deepEqual(decodeWeapon(new Uint8Array(old4)), d);
+  assert.throws(() => decodeWeapon(new Uint8Array([6, ...v4.subarray(1)])));
 });
 
 // ------------------------------------------------------------------ SPIKE-X: hook and impale

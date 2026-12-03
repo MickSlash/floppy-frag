@@ -103,7 +103,7 @@ async function desktop(browser) {
   await clickWorld(page, 3, 0.5, 3);
   await page.selectOption('.me .side.on select', { label: await page.evaluate(() => window.ED.propEl.querySelectorAll('option')[9].textContent) });
   eq((await items(page))[13][9], 15, 'pickup kind picker offers the weapons (weapon 5 chosen)');
-  ok(await page.evaluate(() => window.ED.propEl.querySelectorAll('option').length === 20), 'pickup picker lists 4 items + 16 weapons');
+  ok(await page.evaluate(() => window.ED.propEl.querySelectorAll('option').length === 21), 'pickup picker lists 4 items + 17 weapons');
   await step(page, 3);
   await page.screenshot({ path: join(out, 'mapedit-top.png') });
 

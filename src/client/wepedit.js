@@ -19,7 +19,7 @@ const FIELDS = [
   ['rad', 'w_rad', 0, 10, 0.1, HIT | PROJ], ['knock', 'w_knock', -30, 30, 0.5, ALL], ['self', 'w_self', 0, 30, 0.5, ALL],
   ['cost', 'w_cost', 1, 20, 1, ALL], ['head', 'w_head', 1, 4, 0.1, HIT | BEAM], ['chg', 'w_chg', 0, 3, 0.1, ALL], ['pc', 'w_pc', 0, 1, 1, ALL], ['chain', 'w_chain', 0, 3, 1, HIT | PROJ | BEAM],
   // the hook, tether and device components (sanitizeWeapon zeroes the ones a mode cannot use)
-  ['pull', 'w_pull', 0, 40, 1, PROJ], ['combo', 'w_combo', 0, 150, 1, PROJ], ['ck', 'w_ck', 0, 20, 0.5, PROJ], ['al', 'w_al', 0, 1, 1, PROJ], ['dur', 'w_dur', 0, 8, 0.1, PROJ], ['bug', 'w_bug', 0, 50, 1, PROJ],
+  ['pull', 'w_pull', 0, 40, 1, PROJ], ['combo', 'w_combo', 0, 150, 1, PROJ], ['ck', 'w_ck', 0, 20, 0.5, PROJ], ['al', 'w_al', 0, 1, 1, PROJ], ['dur', 'w_dur', 0, 8, 0.1, PROJ], ['bug', 'w_bug', 0, 50, 1, PROJ], ['sub', 'w_sub', 0, 8, 1, PROJ], ['cap', 'w_cap', 0, 250, 5, PROJ], ['cr', 'w_cr', 0, 6, 0.5, PROJ],
 ];
 // Values given to fields that the chosen type ignores, so nothing invisible keeps acting.
 const NEUTRAL = { n: 1, grav: 0, bnc: 0, rad: 0, head: 1.5 };
@@ -324,7 +324,8 @@ export class WeaponEditor {
         this.lab('w_shape'), this.pick('body', Array.from({ length: BODIES }, (x, i) => t('we_body' + i))),
         this.num('size', 'w_sizeW', 0.5, 1.8, 0.05),
         this.lab('w_parts'), this.bits('parts', Array.from({ length: PARTS }, (x, i) => [1 << i, t('we_part' + i)]))),
-      this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s'), this.num('heat', 'w_heat', 0, 50, 0.5, ' %'), this.num('cool', 'w_cool', 5, 100, 1, ' %/s'), this.num('tog', 'w_tog', 0, 1, 1)),
+      this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s'), this.num('heat', 'w_heat', 0, 50, 0.5, ' %'), this.num('cool', 'w_cool', 5, 100, 1, ' %/s'), this.num('tog', 'w_tog', 0, 1, 1),
+        this.num('am2', 'w_am2', 0, 9, 1), this.num('cd2', 'w_cd2', 0, 20, 0.5, ' s'), this.num('en', 'w_en', 0, 5, 0.05, ' %'), this.num('ocT', 'w_ocT', 0, 10, 0.5, ' s'), this.num('ocB', 'w_ocB', 0, 50, 1, ' %')),
       this.modeSec(0), this.modeSec(1),
       this.sec('e_code',
         code, h('div.chips', bt('e_copy', () => {

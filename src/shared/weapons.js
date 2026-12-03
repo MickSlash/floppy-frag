@@ -13,7 +13,7 @@ export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16, HOOK: 3
 export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7, SPIKE: 8, BOMB: 9 };
 /** Damage multiplier of a perfect charge. */
 export const PERFECT_BONUS = 1.25;
-export const BODIES = 12, PARTS = 12, FXS = 9;
+export const BODIES = 13, PARTS = 12, FXS = 9;
 
 // Per-mode numeric fields: [key, min, max, wire scale, default]. Wire value = round(v * scale) in one byte.
 const MF = [
@@ -33,6 +33,10 @@ const MF = [
   // catch is dragged into somebody else, al: 1 = the contact hit needs a round left in the magazine (shown being
   // chambered). dur: seconds a tether or a corruption field lasts. bug: % chance of a Critical Bug (Party only)
   ['pull', 0, 40, 1, 0], ['combo', 0, 150, 1, 0], ['ck', 0, 20, 2, 0], ['al', 0, 1, 1, 0], ['dur', 0, 8, 10, 0], ['bug', 0, 50, 1, 0],
+  // sub: the blast is replaced by this many bouncing globes that go off one after the other (fuse `dur`);
+  // cap: most damage one player can take from the globes of one shot; cr: a globe hit by a shot goes off
+  // at once and sets off its siblings within this many metres (Chain Reaction, 0 = cannot be set off)
+  ['sub', 0, 8, 1, 0], ['cap', 0, 250, 1, 0], ['cr', 0, 6, 2, 0],
 ];
 
 function mode(o) {
@@ -63,15 +67,17 @@ function sanMode(o, alt, mag) {
     const hook = m.flags & F.HOOK;
     if (hook) { m.rad = 0; m.flags &= ~(F.GLITCH | F.REACT); } else m.pull = m.combo = m.ck = m.al = 0;
     if (!(m.flags & F.GLITCH) || !m.rad) m.flags &= ~F.GLITCH;
-    m.dur = m.flags & (F.HOOK | F.GLITCH) ? Math.max(0.5, m.dur) : 0;
+    if (m.k !== K.PROJ || !m.rad) m.sub = 0;
+    if (m.sub) m.flags &= ~(F.STICKY | F.PULL | F.PROX | F.GLITCH); else m.cap = m.cr = 0;
+    m.dur = m.flags & (F.HOOK | F.GLITCH) || m.sub ? Math.max(0.5, m.dur) : 0;
     if (!m.rad) m.bug = 0;
-    const power = (m.dmg * m.n + m.combo) * rate * (hook ? 1 : boom) * (1 + 0.45 * m.chain) * (m.pc ? PERFECT_BONUS : 1) * (1 + m.dur / 8) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
+    const power = (m.dmg * m.n * (m.sub || 1) + m.combo) * rate * (hook ? 1 : boom) * (1 + 0.45 * m.chain) * (m.pc ? PERFECT_BONUS : 1) * (1 + m.dur / 8) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
     if (power > 420.0001) {
       // scale the damage down; the contact hit then gets whatever budget is left (computed from the floored
       // damage, so that sanitising twice or re-importing a code never shaves it again)
-      const unit = power / (m.dmg * m.n + m.combo);
+      const unit = power / (m.dmg * m.n * (m.sub || 1) + m.combo);
       m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
-      if (m.combo) m.combo = Math.max(0, Math.floor(420.0001 / unit - m.dmg * m.n));
+      if (m.combo) m.combo = Math.max(0, Math.floor(420.0001 / unit - m.dmg * m.n * (m.sub || 1)));
     }
   }
   return m;
@@ -83,6 +89,11 @@ export function sanitizeWeapon(o) {
   const num = (v, lo, hi, d) => (Number.isFinite(+v) ? clamp(+v, lo, hi) : d);
   const mag = Math.round(num(o.mag, 1, 200, 10));
   const m0 = sanMode(o.modes && o.modes[0], false, mag), m1 = sanMode(o.modes && o.modes[1], true, mag);
+  const tog = o.tog && m1 && m1.k !== K.ZOOM ? 1 : 0;
+  // am2 / cd2: the special fire has its own rounds and cooldown instead of using the magazine
+  const am2 = m1 && m1.k !== K.ZOOM && !m1.chg && !tog ? Math.round(num(o.am2, 0, 9, 0)) : 0;
+  // en: Overcharge energy (%) gained per point of damage dealt; ocT seconds of Overcharge; ocB its damage bonus (%) on the main fire
+  const en = Math.round(num(o.en, 0, 5, 0) * 20) / 20, ocT = en ? Math.round(num(o.ocT, 0, 10, 0) * 10) / 10 : 0;
   return {
     name: cleanName(o.name, 20) || 'Thing',
     hue: Math.round(num(o.hue, 0, 359, 200)),
@@ -96,18 +107,20 @@ export function sanitizeWeapon(o) {
     heat: Math.round(num(o.heat, 0, 50, 0) * 2) / 2,
     cool: Math.round(num(o.cool, 5, 100, 40)),
     // tog: 1 = the alt button switches between the two modes and fire uses the selected one (shown on the display)
-    tog: o.tog && m1 && m1.k !== K.ZOOM ? 1 : 0,
+    tog,
+    am2, cd2: am2 ? Math.round(num(o.cd2, 0, 20, 0) * 10) / 10 : 0,
+    en: ocT ? en : 0, ocT, ocB: ocT ? Math.round(num(o.ocB, 0, 50, 0)) : 0,
     modes: [m0, m1],
   };
 }
 
-const VER = 4;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge), v3 (no hook / glitch)
-const SINCE = { chg: 2, chain: 3, pc: 3, pull: 4, combo: 4, ck: 4, al: 4, dur: 4, bug: 4 };        // weapon format version that introduced each mode field
+const VER = 5;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge), v3 (no hook / glitch), v4 (no globes / overcharge)
+const SINCE = { chg: 2, chain: 3, pc: 3, pull: 4, combo: 4, ck: 4, al: 4, dur: 4, bug: 4, sub: 5, cap: 5, cr: 5 };        // weapon format version that introduced each mode field
 export function encodeWeapon(d) {
   d = sanitizeWeapon(d);
   const w = new Writer(96);
   w.u8(VER).str(d.name).u16(d.hue).u8(d.body).u8(Math.round(d.size * 20)).u16(d.parts).u8(d.mag).u16(d.res).u8(Math.round(d.reload * 10));
-  w.u8(Math.round(d.heat * 2)).u8(d.cool).u8(d.tog);
+  w.u8(Math.round(d.heat * 2)).u8(d.cool).u8(d.tog).u8(d.am2).u8(Math.round(d.cd2 * 10)).u8(Math.round(d.en * 20)).u8(Math.round(d.ocT * 10)).u8(d.ocB);
   w.u8(d.modes[1] ? 2 : 1);
   for (const m of d.modes) if (m) for (const [k, , , sc] of MF) w.u8(Math.round(m[k] * sc));
   return w.out();
@@ -120,6 +133,7 @@ export function decodeWeapon(u8) {
   const d = { name: r.str(), hue: r.u16(), body: r.u8(), size: r.u8() / 20, parts: r.u16(), mag: r.u8(), res: r.u16(), reload: r.u8() / 10, modes: [] };
   if (ver > 1) { d.heat = r.u8() / 2; d.cool = r.u8(); }
   if (ver > 3) d.tog = r.u8();
+  if (ver > 4) { d.am2 = r.u8(); d.cd2 = r.u8() / 10; d.en = r.u8() / 20; d.ocT = r.u8() / 10; d.ocB = r.u8(); }
   const n = r.u8();
   if (n < 1 || n > 2) throw new Error('bad mode count');
   for (let i = 0; i < n; i++) {
@@ -210,8 +224,17 @@ export const WEAPONS = [
     { k: 1, dmg: 65, rate: 1.1, spd: 21, grav: 1, bnc: 3, life: 2, rad: 4.5, knock: 13, flags: F.NOIMPACT | F.REACT, bug: 12, ps: 9, psz: 0.42, rec: 2, auto: 0, sw: 1, sf0: 30, sf1: 12, sd: 0.14, sn: 0.2, fx: 8 },
     { k: 1, dmg: 8, rate: 1.1, spd: 21, grav: 1, bnc: 3, life: 1.5, rad: 5, knock: 2, flags: F.NOIMPACT | F.GLITCH, dur: 4.5, bug: 12, ps: 9, psz: 0.42, rec: 2, auto: 0, sw: 1, sf0: 30, sf1: 12, sd: 0.14, sn: 0.2, fx: 8 },
     { tog: 1 }),
+  // 16 VOLT-CLUSTER: multi-role energy rifle. Fast turquoise bolts; alt lobs a grenade from the under-barrel
+  //    module that scatters six bouncing globes going off one after the other (at most 90 damage per victim).
+  //    Shooting a globe sets it off at once and its neighbours after it (Chain Reaction). Damage dealt fills
+  //    the oval core; when full, five seconds of Overcharge (+20% on the bolts).
+  W('VOLT-CLUSTER', 160, 12, 1, 0, 30, 120, 2.4,
+    { k: 1, dmg: 17, rate: 8, spread: 1, spd: 85, life: 1.2, ps: 4, psz: 0.18, rec: 0.7, sw: 3, sf0: 96, sf1: 44, sd: 0.08, sn: 0.08, fx: 2 },
+    { k: 1, dmg: 30, rate: 0.5, spd: 24, grav: 1, life: 1.6, rad: 2.6, knock: 4, sub: 6, cap: 90, cr: 4.5, dur: 1, ps: 4, psz: 0.36, rec: 3, auto: 0, sw: 1, sf0: 22, sf1: 60, sd: 0.22, sn: 0.15, fx: 8 },
+    { am2: 2, cd2: 6, en: 0.5, ocT: 5, ocB: 20 }),
 ];
-export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13, SPIKEX: 14, BOMB: 15 };
+export const GLOBE_GAP = 0.12;      // seconds between the fuses of two globes of one shot
+export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13, SPIKEX: 14, BOMB: 15, VOLT: 16 };
 
 const SYL = ['Zap', 'Bonk', 'Fizz', 'Wob', 'Plop', 'Zing', 'Mega', 'Snug', 'Blorp', 'Hyper', 'Tiny', 'Disco', 'Turbo', 'Soggy', 'Kazoo'];
 const NOUN = ['inator', ' Blaster', ' Flinger', ' Noodle', ' Tickler', ' Popper', ' Whacker', ' Tooter', ' 3000', ' Spitter', ' Yeeter'];
@@ -253,6 +276,8 @@ export function initWeapons(p) {
   p.wi = 0; p.cd = 0; p.rl = 0; p.sw = 0; p.fh = 0; p.zoom = 0; p.own = 0;
   p.heat = 0; p.oh = 0; p.hcd = 0;      // heat gauge 0-100, overheated flag, delay before cooling starts
   p.ch = 0; p.chm = 0;                  // seconds of charge held so far, and for which mode
+  p.am2 = new Uint8Array(MAX_WEAPONS); p.cd2 = 0;   // rounds of the special fire per weapon, and its cooldown
+  p.en = 0; p.oc = 0;                   // Overcharge energy 0-100 and seconds of Overcharge left
   p.sel = 0; p.tb = 0;                  // selected mode of a two-protocol device; 1 while reeling somebody in (weapon busy)
   p.mag = new Uint8Array(MAX_WEAPONS); p.res = new Uint16Array(MAX_WEAPONS);
 }
@@ -261,8 +286,9 @@ export function initWeapons(p) {
 export function giveWeapon(p, defs, i, full) {
   const d = defs[i];
   if (!d) return false;
-  const had = (p.own >>> i) & 1, max = d.res;
-  if (had && p.res[i] >= max) return false;
+  const had = (p.own >>> i) & 1, max = d.res, a2 = p.am2[i];
+  p.am2[i] = had && !full ? Math.min(d.am2, a2 + 1) : d.am2;
+  if (had && p.res[i] >= max) return p.am2[i] !== a2;
   if (!had) { p.own |= 1 << i; p.mag[i] = d.mag; }
   p.res[i] = Math.min(max, p.res[i] + (full ? max : Math.ceil(max / 2)));
   return true;
@@ -286,6 +312,7 @@ export const HEAT_OK = 45;
  */
 export function wepStep(p, cmd, dt, defs, fire, inf) {
   if (p.cd > 0) p.cd -= dt;
+  if (p.cd2 > 0) p.cd2 -= dt;
   if (p.sw > 0) p.sw -= dt;
   const want = cmd.w;
   if (want !== 255 && want !== p.wi && want < defs.length && (p.own >>> want) & 1) {
@@ -319,8 +346,9 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
   if (d.tog) {
     if (cmd.b & B.ALT && !(p.fh & 2) && p.ch <= 0) { p.sel ^= 1; fire(-4); }
     if (cmd.b & B.FIRE) mi = p.sel;
-  } else if (cmd.b & B.FIRE) mi = 0;
-  else if (cmd.b & B.ALT && alt && alt.k !== K.ZOOM) mi = 1;
+  } else if (d.am2 && (p.fh & 8 || (cmd.b & B.ALT && !(p.fh & 2)))) mi = 1;   // a separate launcher can be used while the trigger is held
+  else if (cmd.b & B.FIRE) mi = 0;
+  else if (cmd.b & B.ALT && alt && alt.k !== K.ZOOM && !d.am2) mi = 1;
   const ready = p.cd <= 0 && p.sw <= 0 && p.rl <= 0 && !(p.oh && d.heat) && !p.tb;
   const shoot = (m, mode, k) => {
     p.mag[i] -= m.cost;
@@ -333,7 +361,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
     if (d.heat && p.heat >= 100) { p.heat = 100; p.oh = 1; p.hcd = 0.4; fire(-2); }
   };
   // fh bit 4: "charge lock" - after an automatic release the button must be let go before charging again
-  let lock = p.fh & 4;
+  let lock = p.fh & 4, pend = 0;
   if (!(cmd.b & (B.FIRE | B.ALT))) lock = 0;
   if (p.ch > 0) {
     // a charge is in progress: keep holding to build it up, let go to fire
@@ -348,6 +376,14 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
       if (held) lock = 4;
       if (k >= MIN_CHARGE && p.mag[i] >= m.cost) shoot(m, p.chm, k);
     }
+  } else if (mi === 1 && d.am2) {
+    // special fire with its own rounds and cooldown: one press, one shot. A press that comes between two shots of the
+    // primary (fh bit 8: "press pending") goes off as soon as the weapon is ready, even if the button has been let go by then.
+    // The launcher is a separate module: it also works while the magazine is being changed or the weapon is venting.
+    if (p.cd2 <= 0 && (inf || p.am2[i] > 0) && p.sw <= 0 && !p.tb) {
+      if (p.cd <= 0) { if (!inf) p.am2[i]--; p.cd2 = d.cd2; p.cd = Math.max(p.cd, 0.3); fire(1, 1); }
+      else pend = 8;
+    }
   } else if (mi >= 0 && ready) {
     const m = d.modes[mi];
     if (m.chg > 0) {
@@ -356,7 +392,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
       if (!lock && p.mag[i] >= m.cost) { p.ch = dt; p.chm = mi; }
     } else if ((m.auto || !((p.fh >> (d.tog ? 0 : mi)) & 1)) && p.mag[i] >= m.cost) shoot(m, mi, 1);
   }
-  p.fh = (cmd.b & B.FIRE ? 1 : 0) | (cmd.b & B.ALT ? 2 : 0) | lock;
+  p.fh = (cmd.b & B.FIRE ? 1 : 0) | (cmd.b & B.ALT ? 2 : 0) | lock | pend;
 }
 
 /** Rough usefulness of a weapon at a given distance: lets bots handle custom weapons they never saw. */

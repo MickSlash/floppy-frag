@@ -143,7 +143,7 @@ test('two players in a private lobby: join by code, host starts, both play and s
   for (const c of [a, b]) {
     assert.equal(c.start.proto, PROTO);
     assert.equal(c.start.snapEvery, 3);
-    assert.equal(c.start.cfg.weapons.length, 16);
+    assert.equal(c.start.cfg.weapons.length, 17);
     assert.equal(c.lobby.state, 'game');
     assert.ok(c.me, 'own block present');
   }
@@ -226,8 +226,8 @@ test('custom map and custom weapon are synced to every client', async () => {
   for (const c of [a, b]) {
     assert.equal(c.start.cfg.map.name, want.name);
     assert.deepEqual(c.start.cfg.map.items, want.items);
-    assert.equal(c.start.cfg.weapons.length, 17);
-    assert.deepEqual(c.start.cfg.weapons[16], weaponFromCode(wcode));
+    assert.equal(c.start.cfg.weapons.length, 18);
+    assert.deepEqual(c.start.cfg.weapons[17], weaponFromCode(wcode));
     assert.deepEqual(c.start.cfg.weapons[0], WEAPONS[0]);
     assert.equal(c.start.cfg.mode, 3);
     assert.equal(c.start.cfg.score, 30);
@@ -497,14 +497,14 @@ async function weaponDuel(lagRange) {
   await Promise.all([playing(a), playing(b)]);
   // each client keeps what it was told: positions of the others, and every weapon event in arrival order
   for (const c of [a, b]) {
-    c.pos = new Map(); c.evlog = []; c.seen = { tb: 0, hk: -1, sel: 0, gl: 0 }; c.lastTick = -1;
+    c.pos = new Map(); c.evlog = []; c.plog = []; c.seen = { tb: 0, hk: -1, sel: 0, gl: 0, cd2: 0, en: 0, oc: 0 }; c.lastTick = -1;
     c.waiters.push(() => {
       const s = c.snap;
       if (!s || s.tick === c.lastTick) return;
       c.lastTick = s.tick;
       for (const p of s.pl) if (p.mask & 1) c.pos.set(p.id, p);
-      for (const e of s.ev) if (e[0] >= E.HOOK) c.evlog.push(e);
-      if (s.me) { if (s.me.tb) c.seen.tb = 1; if (s.me.hk >= 0) c.seen.hk = s.me.hk; if (s.me.sel) c.seen.sel = 1; if (s.me.gl > 0) c.seen.gl = 1; }
+      for (const e of s.ev) { if (e[0] >= E.HOOK) c.evlog.push(e); else if (e[0] === E.PSPAWN || e[0] === E.PEND) c.plog.push(e); }
+      if (s.me) { if (s.me.tb) c.seen.tb = 1; if (s.me.hk >= 0) c.seen.hk = s.me.hk; if (s.me.sel) c.seen.sel = 1; if (s.me.gl > 0) c.seen.gl = 1; c.seen.cd2 = Math.max(c.seen.cd2, s.me.cd2); c.seen.en = Math.max(c.seen.en, s.me.en); c.seen.oc = Math.max(c.seen.oc, s.me.oc); }
     });
   }
   /** Send inputs that aim at the other player; `btn(frame)` chooses the buttons. */
@@ -550,6 +550,37 @@ test('Data Bomb over a jittery link: the protocol switch is server-side, and the
   const fa = a.evlog.find((e) => e[0] === E.FIELD), fb = b.evlog.find((e) => e[0] === E.FIELD);
   assert.deepEqual(fa, fb);
   assert.equal(fa[6], 15); assert.ok(Math.abs(fa[4] - 5) < 0.06 && Math.abs(fa[5] - 4.5) < 0.06);
+  assert.equal(a.bad, null); assert.equal(b.bad, null);
+  await done(a, b);
+});
+
+test('VOLT-CLUSTER over a jittery link: globes, their endings and Overcharge reach both clients once each, with the same ids', async () => {
+  const { a, b, drive } = await weaponDuel([60, 260]);
+  const A = a.start.pid;
+  drive(b, a, 255, () => 0);
+  // hold the trigger on the other player; tap the launcher about every seven seconds (retried through the warm-up)
+  drive(a, b, 16, (n) => (n % 420 < 4 ? B.ALT | B.FIRE : B.FIRE));
+  const globes = (c) => c.plog.filter((e) => e[0] === E.PSPAWN && e[3] === 16 && e[4] === 3);
+  await Promise.all([a, b].map((c) => c.until(() => globes(c).length >= 6, 20000, 'six globes')));
+  await Promise.all([a, b].map((c) => c.until(() => has(c, E.OC, (e) => e[1] === A && e[2] === 1), 40000, 'Overcharge')));
+  await Promise.all([a, b].map((c) => c.until(() => has(c, E.OC, (e) => e[1] === A && e[2] === 0), 9000, 'the end of the Overcharge')));
+  assert.ok(a.seen.cd2 > 5 && a.seen.cd2 <= 6, `the launcher cooldown is in the owner's snapshots (${a.seen.cd2})`);
+  assert.ok(a.seen.en > 0 && a.seen.oc > 4 && a.seen.oc <= 5, `core energy ${a.seen.en}%, Overcharge time ${a.seen.oc} s`);
+  assert.equal(b.seen.oc, 0, 'the other player has none of it');
+  await sleep(900);
+  // compare what both were told, up to the last globe both have heard the end of
+  const view = (c) => {
+    const ids = globes(c).map((e) => e[1]), ends = c.plog.filter((e) => e[0] === E.PEND && ids.includes(e[1]));
+    assert.equal(new Set(ids).size, ids.length, 'no globe is announced twice');
+    assert.equal(new Set(ends.map((e) => e[1])).size, ends.length, 'no globe ends twice');
+    assert.equal(ids.length % 6, 0, 'always six at a time');
+    return { ids, ends: ends.map((e) => e.join(',')), oc: c.evlog.filter((e) => e[0] === E.OC || e[0] === E.REACT).map((e) => e.join(',')) };
+  };
+  const va = view(a), vb = view(b), n = Math.min(va.ids.length, vb.ids.length), m = Math.min(va.ends.length, vb.ends.length), k = Math.min(va.oc.length, vb.oc.length);
+  assert.ok(n >= 6 && m >= 6 && k >= 2);
+  assert.deepEqual(va.ids.slice(0, n), vb.ids.slice(0, n), 'same globe ids in the same order');
+  assert.deepEqual(va.ends.slice(0, m), vb.ends.slice(0, m), 'same endings at the same places');
+  assert.deepEqual(va.oc.slice(0, k), vb.oc.slice(0, k), 'same Overcharge / Chain Reaction events');
   assert.equal(a.bad, null); assert.equal(b.bad, null);
   await done(a, b);
 });
