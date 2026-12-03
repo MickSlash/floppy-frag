@@ -240,6 +240,13 @@ export function pmove(w, p, cmd, dt, ph) {
   }
 }
 
+/** Energy tether: steer body v toward (x,y,z) at speed sp. Runs on the server and in the victim's prediction. */
+export function tug(v, x, y, z, sp) {
+  const dx = x - v.x, dy = y - v.y, dz = z - v.z, d = Math.hypot(dx, dy, dz) || 1;
+  v.vx = dx / d * sp; v.vz = dz / d * sp;
+  if (dy > 0.4) { v.vy = Math.max(v.vy, dy / d * sp + 2); v.ground = false; v.coy = 0; }   // lifted over ledges
+}
+
 /** Doors slide open while any living player is close. Deterministic from player positions. */
 export function updateDoors(w, players, dt) {
   for (const d of w.doors) {

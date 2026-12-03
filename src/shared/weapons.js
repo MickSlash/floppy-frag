@@ -6,19 +6,21 @@ import { clamp, rng, Writer, Reader, b64enc, b64dec, cleanName } from './util.js
 /** Fire mode kinds. */
 export const K = { HIT: 0, PROJ: 1, BEAM: 2, CONE: 3, ZOOM: 4 };
 /** Projectile behaviour flags. */
-export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16 };
+// HOOK: sticks to the enemy it hits and reels them in on an energy tether. GLITCH: the blast leaves a field of
+// "reality corruption" behind. REACT: a blast inside somebody's corruption field sets off an Error 404.
+export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16, HOOK: 32, GLITCH: 64, REACT: 128 };
 /** Projectile looks. */
-export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7 };
+export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7, SPIKE: 8, BOMB: 9 };
 /** Damage multiplier of a perfect charge. */
 export const PERFECT_BONUS = 1.25;
-export const BODIES = 10, PARTS = 12, FXS = 8;
+export const BODIES = 12, PARTS = 12, FXS = 9;
 
 // Per-mode numeric fields: [key, min, max, wire scale, default]. Wire value = round(v * scale) in one byte.
 const MF = [
   ['k', 0, 4, 1, 0], ['dmg', 0, 250, 1, 10], ['rate', 0.2, 25, 10, 2], ['spread', 0, 25, 10, 1],
   ['n', 1, 12, 1, 1], ['spd', 2, 250, 1, 40], ['grav', 0, 3, 20, 0], ['bnc', 0, 10, 1, 0],
   ['rad', 0, 10, 10, 0], ['knock', -30, 30, 2, 0], ['self', 0, 30, 2, 0], ['life', 0.2, 20, 10, 4],
-  ['cost', 1, 20, 1, 1], ['auto', 0, 1, 1, 1], ['flags', 0, 31, 1, 0], ['ps', 0, 7, 1, 0],
+  ['cost', 1, 20, 1, 1], ['auto', 0, 1, 1, 1], ['flags', 0, 255, 1, 0], ['ps', 0, 9, 1, 0],
   ['psz', 0.1, 4, 20, 0.3], ['head', 1, 4, 10, 1.5], ['rec', 0, 10, 10, 1], ['fx', 0, FXS - 1, 1, 0],
   // procedural sound: waveform, start/end pitch (x10 Hz), duration, noise mix
   ['sw', 0, 4, 1, 1], ['sf0', 3, 250, 1, 60], ['sf1', 1, 250, 1, 10], ['sd', 0.03, 1.5, 100, 0.15], ['sn', 0, 1, 100, 0.3],
@@ -27,6 +29,10 @@ const MF = [
   // chain: a hit arcs on to this many further enemies nearby (each jump weaker); pc: 1 = releasing the charge
   // just as it becomes full is a "perfect charge" with a damage bonus
   ['chain', 0, 3, 1, 0], ['pc', 0, 1, 1, 0],
+  // hook: pull speed of the tether (m/s), damage when the catch arrives ("contact combo"), knockback when the
+  // catch is dragged into somebody else, al: 1 = the contact hit needs a round left in the magazine (shown being
+  // chambered). dur: seconds a tether or a corruption field lasts. bug: % chance of a Critical Bug (Party only)
+  ['pull', 0, 40, 1, 0], ['combo', 0, 150, 1, 0], ['ck', 0, 20, 2, 0], ['al', 0, 1, 1, 0], ['dur', 0, 8, 10, 0], ['bug', 0, 50, 1, 0],
 ];
 
 function mode(o) {
@@ -53,8 +59,20 @@ function sanMode(o, alt, mag) {
     const rate = m.chg ? Math.min(m.rate, 1 / m.chg) : m.rate;   // a charged mode cannot fire faster than it charges
     if (m.k === K.CONE) m.chain = 0;
     if (!m.chg) m.pc = 0;
-    const power = m.dmg * m.n * rate * boom * (1 + 0.45 * m.chain) * (m.pc ? PERFECT_BONUS : 1) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
-    if (power > 420.0001) m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
+    if (m.k !== K.PROJ) m.flags &= 31;
+    const hook = m.flags & F.HOOK;
+    if (hook) { m.rad = 0; m.flags &= ~(F.GLITCH | F.REACT); } else m.pull = m.combo = m.ck = m.al = 0;
+    if (!(m.flags & F.GLITCH) || !m.rad) m.flags &= ~F.GLITCH;
+    m.dur = m.flags & (F.HOOK | F.GLITCH) ? Math.max(0.5, m.dur) : 0;
+    if (!m.rad) m.bug = 0;
+    const power = (m.dmg * m.n + m.combo) * rate * (hook ? 1 : boom) * (1 + 0.45 * m.chain) * (m.pc ? PERFECT_BONUS : 1) * (1 + m.dur / 8) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
+    if (power > 420.0001) {
+      // scale the damage down; the contact hit then gets whatever budget is left (computed from the floored
+      // damage, so that sanitising twice or re-importing a code never shaves it again)
+      const unit = power / (m.dmg * m.n + m.combo);
+      m.dmg = Math.max(1, Math.floor(m.dmg * 420 / power));
+      if (m.combo) m.combo = Math.max(0, Math.floor(420.0001 / unit - m.dmg * m.n));
+    }
   }
   return m;
 }
@@ -77,17 +95,19 @@ export function sanitizeWeapon(o) {
     // heat: percent of the gauge added per ammo unit fired (0 = the weapon never overheats); cool: percent per second
     heat: Math.round(num(o.heat, 0, 50, 0) * 2) / 2,
     cool: Math.round(num(o.cool, 5, 100, 40)),
+    // tog: 1 = the alt button switches between the two modes and fire uses the selected one (shown on the display)
+    tog: o.tog && m1 && m1.k !== K.ZOOM ? 1 : 0,
     modes: [m0, m1],
   };
 }
 
-const VER = 3;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge)
-const SINCE = { chg: 2, chain: 3, pc: 3 };        // weapon format version that introduced each mode field
+const VER = 4;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge), v3 (no hook / glitch)
+const SINCE = { chg: 2, chain: 3, pc: 3, pull: 4, combo: 4, ck: 4, al: 4, dur: 4, bug: 4 };        // weapon format version that introduced each mode field
 export function encodeWeapon(d) {
   d = sanitizeWeapon(d);
   const w = new Writer(96);
   w.u8(VER).str(d.name).u16(d.hue).u8(d.body).u8(Math.round(d.size * 20)).u16(d.parts).u8(d.mag).u16(d.res).u8(Math.round(d.reload * 10));
-  w.u8(Math.round(d.heat * 2)).u8(d.cool);
+  w.u8(Math.round(d.heat * 2)).u8(d.cool).u8(d.tog);
   w.u8(d.modes[1] ? 2 : 1);
   for (const m of d.modes) if (m) for (const [k, , , sc] of MF) w.u8(Math.round(m[k] * sc));
   return w.out();
@@ -99,6 +119,7 @@ export function decodeWeapon(u8) {
   if (ver < 1 || ver > VER) throw new Error('bad weapon version');
   const d = { name: r.str(), hue: r.u16(), body: r.u8(), size: r.u8() / 20, parts: r.u16(), mag: r.u8(), res: r.u16(), reload: r.u8() / 10, modes: [] };
   if (ver > 1) { d.heat = r.u8() / 2; d.cool = r.u8(); }
+  if (ver > 3) d.tog = r.u8();
   const n = r.u8();
   if (n < 1 || n > 2) throw new Error('bad mode count');
   for (let i = 0; i < n; i++) {
@@ -178,8 +199,19 @@ export const WEAPONS = [
   W('ARC-X Emerald Storm', 140, 9, 1, 0, 10, 50, 1.9,
     { k: 1, dmg: 40, rate: 2.3, spread: 0.3, spd: 90, life: 3, chain: 3, ps: 7, psz: 0.22, rec: 0.9, auto: 1, sw: 3, sf0: 190, sf1: 55, sd: 0.16, sn: 0.22, fx: 6 },
     { k: 1, dmg: 60, rate: 1, spd: 9, life: 2.4, rad: 4.6, knock: 7, cost: 3, chg: 1.2, pc: 1, flags: F.PULL, ps: 6, psz: 0.6, rec: 3, auto: 0, sw: 0, sf0: 16, sf1: 70, sd: 0.7, sn: 0.3, fx: 7 }),
+  // 14 SPIKE-X "Come Here!": retractable harpoon gun. The spike hooks an enemy and reels them in onto the next
+  //    spike, which the magazine has chambered meanwhile (25 + 45). Alt "Spike Shower": dump the spikes left.
+  W('SPIKE-X', 95, 10, 1, 0, 4, 20, 2.5,
+    { k: 1, dmg: 25, rate: 0.9, spread: 0.2, spd: 70, life: 0.5, flags: F.HOOK, pull: 24, combo: 45, ck: 8, al: 1, dur: 2.5, ps: 8, psz: 0.5, rec: 2.5, auto: 0, sw: 2, sf0: 34, sf1: 150, sd: 0.2, sn: 0.25, fx: 2 },
+    { k: 1, dmg: 18, rate: 7, spread: 4.5, spd: 60, life: 0.6, knock: 3, ps: 8, psz: 0.4, rec: 1.6, auto: 1, sw: 2, sf0: 120, sf1: 60, sd: 0.08, sn: 0.3, fx: 2 }),
+  // 15 DATA BOMB: a thrown device with a two-digit display. Protocol 20 bounces, counts down and bursts into
+  //    data; Protocol 21 leaves a field of harmless "reality corruption". A 20 set off inside a 21 = Error 404.
+  W('Data Bomb', 185, 11, 1, 0, 3, 9, 2.2,
+    { k: 1, dmg: 65, rate: 1.1, spd: 21, grav: 1, bnc: 3, life: 2, rad: 4.5, knock: 13, flags: F.NOIMPACT | F.REACT, bug: 12, ps: 9, psz: 0.42, rec: 2, auto: 0, sw: 1, sf0: 30, sf1: 12, sd: 0.14, sn: 0.2, fx: 8 },
+    { k: 1, dmg: 8, rate: 1.1, spd: 21, grav: 1, bnc: 3, life: 1.5, rad: 5, knock: 2, flags: F.NOIMPACT | F.GLITCH, dur: 4.5, bug: 12, ps: 9, psz: 0.42, rec: 2, auto: 0, sw: 1, sf0: 30, sf1: 12, sd: 0.14, sn: 0.2, fx: 8 },
+    { tog: 1 }),
 ];
-export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13 };
+export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13, SPIKEX: 14, BOMB: 15 };
 
 const SYL = ['Zap', 'Bonk', 'Fizz', 'Wob', 'Plop', 'Zing', 'Mega', 'Snug', 'Blorp', 'Hyper', 'Tiny', 'Disco', 'Turbo', 'Soggy', 'Kazoo'];
 const NOUN = ['inator', ' Blaster', ' Flinger', ' Noodle', ' Tickler', ' Popper', ' Whacker', ' Tooter', ' 3000', ' Spitter', ' Yeeter'];
@@ -221,6 +253,7 @@ export function initWeapons(p) {
   p.wi = 0; p.cd = 0; p.rl = 0; p.sw = 0; p.fh = 0; p.zoom = 0; p.own = 0;
   p.heat = 0; p.oh = 0; p.hcd = 0;      // heat gauge 0-100, overheated flag, delay before cooling starts
   p.ch = 0; p.chm = 0;                  // seconds of charge held so far, and for which mode
+  p.sel = 0; p.tb = 0;                  // selected mode of a two-protocol device; 1 while reeling somebody in (weapon busy)
   p.mag = new Uint8Array(MAX_WEAPONS); p.res = new Uint16Array(MAX_WEAPONS);
 }
 
@@ -247,7 +280,8 @@ export const HEAT_OK = 45;
 /**
  * One tick of weapon handling (switching, reloading, charging, heat, firing). Shared by server and
  * client prediction. Callback: fire(mode, charge 0..1) when a shot leaves the barrel,
- * fire(-1) reload started, fire(-2) weapon overheated, fire(-3) weapon cooled down and usable again.
+ * fire(-1) reload started, fire(-2) weapon overheated, fire(-3) weapon cooled down and usable again,
+ * fire(-4) the other mode was selected.
  * inf: unlimited reserve ammo (instagib, training, sandbox).
  */
 export function wepStep(p, cmd, dt, defs, fire, inf) {
@@ -282,9 +316,12 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
   const alt = d.modes[1];
   p.zoom = alt && alt.k === K.ZOOM && cmd.b & B.ALT && p.rl <= 0 ? 1 : 0;
   let mi = -1;
-  if (cmd.b & B.FIRE) mi = 0;
+  if (d.tog) {
+    if (cmd.b & B.ALT && !(p.fh & 2) && p.ch <= 0) { p.sel ^= 1; fire(-4); }
+    if (cmd.b & B.FIRE) mi = p.sel;
+  } else if (cmd.b & B.FIRE) mi = 0;
   else if (cmd.b & B.ALT && alt && alt.k !== K.ZOOM) mi = 1;
-  const ready = p.cd <= 0 && p.sw <= 0 && p.rl <= 0 && !(p.oh && d.heat);
+  const ready = p.cd <= 0 && p.sw <= 0 && p.rl <= 0 && !(p.oh && d.heat) && !p.tb;
   const shoot = (m, mode, k) => {
     p.mag[i] -= m.cost;
     p.cd = 1 / m.rate;
@@ -300,7 +337,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
   if (!(cmd.b & (B.FIRE | B.ALT))) lock = 0;
   if (p.ch > 0) {
     // a charge is in progress: keep holding to build it up, let go to fire
-    const m = d.modes[p.chm], held = cmd.b & (p.chm ? B.ALT : B.FIRE);
+    const m = d.modes[p.chm], held = cmd.b & (p.chm && !d.tog ? B.ALT : B.FIRE);
     if (!ready || !m || !m.chg) p.ch = 0;
     else if (held && p.ch < m.chg + HOLD_CHARGE) p.ch += dt;
     else {
@@ -317,7 +354,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
       // charging starts as soon as the weapon is ready, even if the button was already down
       // (pressed during the cooldown of the previous shot): no need to press again
       if (!lock && p.mag[i] >= m.cost) { p.ch = dt; p.chm = mi; }
-    } else if ((m.auto || !((p.fh >> mi) & 1)) && p.mag[i] >= m.cost) shoot(m, mi, 1);
+    } else if ((m.auto || !((p.fh >> (d.tog ? 0 : mi)) & 1)) && p.mag[i] >= m.cost) shoot(m, mi, 1);
   }
   p.fh = (cmd.b & B.FIRE ? 1 : 0) | (cmd.b & B.ALT ? 2 : 0) | lock;
 }
@@ -325,9 +362,10 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
 /** Rough usefulness of a weapon at a given distance: lets bots handle custom weapons they never saw. */
 export function weaponScore(d, dist) {
   const m = d.modes[0];
-  let s = (m.dmg * m.n * m.rate + 0.6 * m.dmg * m.n) * (1 + 0.25 * m.chain);   // sustained damage plus burst (chains hit more people)
+  let s = ((m.dmg * m.n + m.combo) * m.rate + 0.6 * m.dmg * m.n) * (1 + 0.25 * m.chain);   // sustained damage plus burst (chains hit more people)
   if (m.k === K.CONE) return dist < m.spd ? 60 : 1;
   if (m.k === K.PROJ) {
+    if (m.flags & F.HOOK && dist > m.spd * m.life * 0.85) s *= 0.1;   // a hook that cannot reach is useless
     s *= clamp(1.6 - dist / (m.spd * 0.9), 0.25, 1.2);           // slow projectiles are bad at range
     if (m.rad > 1) s *= dist < m.rad * 0.8 ? 0.15 : 1.25;        // don't blow yourself up
     if (m.grav) s *= dist > 25 ? 0.4 : 1;
@@ -336,4 +374,14 @@ export function weaponScore(d, dist) {
     if (m.rate < 1.2 && dist < 6) s *= 0.6;                      // slow hitscan is awkward up close
   }
   return s;
+}
+
+/**
+ * Reality corruption: counts the status down and, in the chaotic lobbies (hard), swaps the victim's movement
+ * directions. Shared by server and client prediction; players on the Easy Fun assist level are spared.
+ */
+export function glitchCmd(p, c, dt, hard) {
+  if (!(p.gl > 0)) return c;
+  p.gl -= dt;
+  return hard && p.assist < 2 ? { ...c, f: -c.f, s: -c.s } : c;
 }

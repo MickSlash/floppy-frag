@@ -127,6 +127,20 @@ export class Sound {
       case 'cone': T({ w: 4, f0: 900, f1: 60, d: 0.3, v: 0.6 }); break;
       case 'door': T({ w: 4, f0: 120, f1: 260, d: 0.25, v: 0.15, bp: 1 }); break;
       case 'hill': T({ w: 0, f0: 880, f1: 880, d: 0.05, v: 0.12 }); break;
+      // SPIKE-X: hook bites, cable reels (k rises), cable snaps, final impact (k = 2: no spike left), bystander bonk, spike chambered
+      case 'hook': T({ w: 1, f0: 1400, f1: 500, d: 0.08, v: 0.35 }); T({ w: 4, f0: 900, f1: 300, d: 0.1, v: 0.3, bp: 1 }); break;
+      case 'reel': T({ w: 2, f0: 200 * k, f1: 260 * k, d: 0.09, v: 0.13, n: 0.1 }); break;
+      case 'snap': T({ w: 3, f0: 900, f1: 120, d: 0.18, v: 0.3 * k }); T({ w: 4, f0: 3000, f1: 800, d: 0.05, v: 0.25 * k, bp: 1 }); break;
+      case 'impale': T({ w: 4, f0: 300, f1: 40, d: 0.25, v: 0.8 }); T({ w: 0, f0: 160, f1: 50, d: 0.3, v: 0.7 }); if (k < 2) [660, 880, 1320].forEach((f, i) => T({ w: 3, f0: f, f1: f, d: 0.12, v: 0.25, t: 0.05 + i * 0.05 })); break;
+      case 'bonk': T({ w: 0, f0: 520, f1: 180, d: 0.16, v: 0.5 }); T({ w: 3, f0: 1300, f1: 1700, d: 0.12, v: 0.2, t: 0.08 }); break;
+      case 'load': T({ w: 4, f0: 700, f1: 1500, d: 0.05, v: 0.25, bp: 1, t: 0.12 }); T({ w: 1, f0: 500, f1: 900, d: 0.06, v: 0.2, t: 0.24 }); break;
+      // Data Bomb: mode switch / power on (three modem tones), countdown beep, corruption, Error 404, Critical Bug
+      case 'modesw': [1200, 2100, 1650].forEach((f, i) => T({ w: 1, f0: f, f1: f, d: 0.045, v: 0.18, t: i * 0.045 })); break;
+      case 'beep': T({ w: 1, f0: 880 * k, f1: 880 * k, d: 0.05, v: 0.22 }); break;
+      case 'data': T({ w: 1, f0: 1600, f1: 60, d: 0.35, v: 0.35 }); for (let i = 0; i < 5; i++) T({ w: 3, f0: 2400 - i * 380, f1: 2400 - i * 380, d: 0.04, v: 0.18, t: i * 0.035 }); break;
+      case 'corrupt': for (let i = 0; i < 6; i++) T({ w: 2, f0: 1800 - i * 250, f1: 300 + i * 90, d: 0.09, v: 0.2, t: i * 0.05 }); T({ w: 4, f0: 4000, f1: 200, d: 0.5, v: 0.25, bp: 1 }); break;
+      case 'err404': T({ w: 1, f0: 110, f1: 110, d: 0.5, v: 0.5 }); [440, 415, 392, 220].forEach((f, i) => T({ w: 1, f0: f, f1: f, d: 0.12, v: 0.35, t: i * 0.12 })); T({ w: 4, f0: 200, f1: 3000, d: 0.6, v: 0.3, bp: 1 }); break;
+      case 'bug': [523, 784, 494, 988, 370].forEach((f, i) => T({ w: 3, f0: f, f1: f * 1.5, d: 0.08, v: 0.3, t: i * 0.07 })); break;
     }
   }
 

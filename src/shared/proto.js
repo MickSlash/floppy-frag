@@ -54,6 +54,10 @@ export function writeEvent(w, e) {
     case E.END: w.u8(e[1]).u8(e[2]); break;
     case E.CONE: w.u8(e[1]).u8(e[2]).u8(e[3]); break;
     case E.CHAIN: { const pts = e[2]; w.u8(e[1]).u8(pts.length / 3); for (let i = 0; i < pts.length; i += 3) P3(w, pts, i); break; }
+    case E.HOOK: case E.BUG: w.u8(e[1]).u8(e[2]); break;
+    case E.UNHOOK: case E.BONK: w.u8(e[1]).u8(e[2]).u8(e[3]); break;
+    case E.FIELD: P3(w, e, 1); w.u8(Math.round(e[4] * 10)).u8(Math.round(e[5] * 10)).u8(e[6]); break;
+    case E.ERR: P3(w, e, 1); break;
   }
 }
 export function readEvent(r) {
@@ -76,6 +80,10 @@ export function readEvent(r) {
     case E.END: e.push(r.u8(), r.u8()); break;
     case E.CONE: e.push(r.u8(), r.u8(), r.u8()); break;
     case E.CHAIN: { e.push(r.u8()); const pts = []; for (let n = r.u8(); n > 0; n--) R3(r, pts); e.push(pts); break; }
+    case E.HOOK: case E.BUG: e.push(r.u8(), r.u8()); break;
+    case E.UNHOOK: case E.BONK: e.push(r.u8(), r.u8(), r.u8()); break;
+    case E.FIELD: R3(r, e); e.push(r.u8() / 10, r.u8() / 10, r.u8()); break;
+    case E.ERR: R3(r, e); break;
     default: throw new Error('bad event ' + t);
   }
   return e;
@@ -103,10 +111,13 @@ export function writeSnap(w, sim, me, ack, last, events) {
   w.i16(sim.ts[1]).i16(sim.ts[2]).u8(sim.hill).u8(sim.hillOwner == null ? 255 : sim.hillOwner).u8(sim.wave).u8(sim.lives).u8(Math.min(255, sim.mobsLeft));
   // own player: full precision, everything prediction needs to restart from
   if (me) {
-    w.u8(1 | (me.ground ? 2 : 0) | (me.crouch ? 4 : 0) | (me.ammoDirty ? 8 : 0) | (me.alive ? 16 : 0) | (me.oh ? 32 : 0) | (me.chm ? 64 : 0));
+    w.u8(1 | (me.ground ? 2 : 0) | (me.crouch ? 4 : 0) | (me.ammoDirty ? 8 : 0) | (me.alive ? 16 : 0) | (me.oh ? 32 : 0) | (me.chm ? 64 : 0) | (me.sel ? 128 : 0));
     w.f32(me.x).f32(me.y).f32(me.z).f32(me.vx).f32(me.vy).f32(me.vz).f32(me.coy).f32(me.tcd);
     w.u8(me.wi).f32(me.cd).f32(me.rl).f32(me.sw).u8(me.fh).u8(clamp(Math.ceil(me.prot * 20), 0, 255)).u8(clamp(Math.ceil(me.respawn * 20), 0, 255));
     w.f32(me.heat).f32(me.hcd).f32(me.ch);                 // heat gauge, cooling delay, charge held (prediction state)
+    // tether: 255 = reeling somebody in (weapon busy), n + 1 = being reeled in by player n at the given speed; then the glitch status
+    const t = sim.teth.find((t) => t.v === me.id);
+    w.u8(me.tb ? 255 : t ? t.o + 1 : 0).u8(t ? Math.round(sim.pullSpeed(t) * 4) : 0).u8(clamp(Math.ceil(me.gl * 20), 0, 255));
     if (me.ammoDirty) {
       w.u32(me.own);
       for (let i = 0; i < MAX_WEAPONS; i++) if ((me.own >>> i) & 1) w.u8(me.mag[i]).u16(me.res[i]);
@@ -145,10 +156,12 @@ export function readSnap(r) {
   };
   const f = r.u8();
   if (f & 1) {
-    const m = (s.me = { ground: !!(f & 2), crouch: f & 4 ? 1 : 0, alive: !!(f & 16), oh: f & 32 ? 1 : 0, chm: f & 64 ? 1 : 0 });
+    const m = (s.me = { ground: !!(f & 2), crouch: f & 4 ? 1 : 0, alive: !!(f & 16), oh: f & 32 ? 1 : 0, chm: f & 64 ? 1 : 0, sel: f & 128 ? 1 : 0 });
     m.x = r.f32(); m.y = r.f32(); m.z = r.f32(); m.vx = r.f32(); m.vy = r.f32(); m.vz = r.f32(); m.coy = r.f32(); m.tcd = r.f32();
     m.wi = r.u8(); m.cd = r.f32(); m.rl = r.f32(); m.sw = r.f32(); m.fh = r.u8(); m.prot = r.u8() / 20; m.respawn = r.u8() / 20;
     m.heat = r.f32(); m.hcd = r.f32(); m.ch = r.f32();
+    const h = r.u8();
+    m.tb = h === 255 ? 1 : 0; m.hk = h && h < 255 ? h - 1 : -1; m.hkS = r.u8() / 4; m.gl = r.u8() / 20;
     for (const k in m) if (typeof m[k] === 'number' && !Number.isFinite(m[k])) throw new RangeError('bad snapshot');
     if (f & 8) {
       m.own = r.u32(); m.mag = []; m.res = [];

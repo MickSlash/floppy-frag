@@ -2,9 +2,9 @@
 
 export const TICK = 60;            // simulation ticks per second
 export const DT = 1 / TICK;
-export const PROTO = 5;            // protocol version (bump on wire changes)
+export const PROTO = 6;            // protocol version (bump on wire changes)
 export const MAX_PLAYERS = 16;
-export const MAX_WEAPONS = 26;     // per room: 14 built-in + up to 12 custom
+export const MAX_WEAPONS = 28;     // per room: 16 built-in + up to 12 custom
 
 /** Map item types. Item = [type, x, y, z, sx, sy, sz, rot, col, arg] (min corner + size, 0.5 m grid). */
 export const T = { BOX: 0, RAMP: 1, PAD: 2, TELE: 3, SPAWN: 4, PICK: 5, LIGHT: 6, HAZ: 7, HILL: 8, DOOR: 9, DECO: 10 };
@@ -60,6 +60,12 @@ export const E = {
   CONE: 17,     // player, weapon, mode
   VENT: 18,     // player (weapon overheated)
   CHAIN: 19,    // weapon, points[] (lightning jumping from victim to victim)
+  HOOK: 20,     // owner, victim (a tether now joins the two)
+  UNHOOK: 21,   // owner, victim, how (0 snapped, 1 combo, 2 arrived but no spike was left)
+  BONK: 22,     // owner, dragged, bystander ("Double Trouble")
+  FIELD: 23,    // x,y,z, radius, seconds, weapon (a field of reality corruption)
+  ERR: 24,      // x,y,z (Error 404: a blast inside a corruption field)
+  BUG: 25,      // kind, seed (Critical Bug: a short, harmless party event)
 };
 
 /** Kill medals bitmask. */

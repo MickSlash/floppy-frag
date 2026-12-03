@@ -262,7 +262,7 @@ export class UI {
         h('div.cols', this.btn('tedit', () => app.editTouch()), this.btn('treset', () => { set.touch.pos = {}; app.saveSet(); lay(); })),
         h('small.help', t('keys'))),
       sec('s_see',
-        this.range(set, 'fov', 60, 120, 5, 'fov'), this.range(set, 'shake', 0, 1, 0.25, 'shake'), this.check(set, 'flash', 'flash'), this.check(set, 'motion', 'motion'),
+        this.range(set, 'fov', 60, 120, 5, 'fov'), this.range(set, 'shake', 0, 1, 0.25, 'shake'), this.check(set, 'flash', 'flash'), this.check(set, 'motion', 'motion'), this.check(set, 'traj', 'traj'),
         this.select(set, 'colorblind', [[0, 'cb0'], [1, 'cb1'], [2, 'cb2']], 'colorblind'), this.range(set, 'uiScale', 0.8, 1.6, 0.1, 'uiscale'),
         this.select(set.cross, 'shape', [[0, '✛'], [1, '•'], [2, '◯'], [3, '⊥']], 'cross'), this.range(set.cross, 'size', 0.6, 2, 0.1, 'cr_size'),
         this.row('cr_col', h('input', { type: 'color', value: set.cross.col, oninput: (e) => { set.cross.col = e.target.value; app.saveSet(); } }))),

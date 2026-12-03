@@ -29,7 +29,7 @@ function setup(spots, cfg = {}, wallX) {
 const fireOnce = (t) => { t.tick(B.FIRE); for (let i = 0; i < 40; i++) t.tick(0); };
 
 test('ARC-X is the 14th built-in: accurate arc bolts that chain, and a charged vortex with a perfect-charge window', () => {
-  assert.equal(WEAPONS.length, 14); assert.equal(AI, 13); assert.equal(A.name, 'ARC-X Emerald Storm'); assert.equal(A.body, 9);
+  assert.equal(WEAPONS.length, 16); assert.equal(AI, 13); assert.equal(A.name, 'ARC-X Emerald Storm'); assert.equal(A.body, 9);
   const [a, b] = A.modes;
   assert.equal(a.dmg, 40); assert.equal(A.mag, 10); assert.equal(A.reload, 1.9); assert.equal(a.chain, 3);
   assert.ok(a.spread <= 0.5 && a.rec <= 1 && a.rate >= 1.2 && a.rate <= 3, 'accurate, gentle, medium rate');
@@ -40,9 +40,11 @@ test('ARC-X is the 14th built-in: accurate arc bolts that chain, and a charged v
 
 test('weapon format v3 adds chain + perfect charge; v2 codes (Redline era) still load', () => {
   const b = encodeWeapon(WEAPONS[WI.REDLINE]);
-  assert.equal(b[0], 3);
-  const name = 2 + b[1], head = b.slice(0, name + 13), modes = b.slice(name + 13);                 // header incl. heat, cool, mode count
-  const v2 = new Uint8Array([...head, ...modes.slice(0, 26), ...modes.slice(28, 54)]);             // drop the two new bytes of each mode
+  assert.equal(b[0], 4);
+  assert.equal(b.length, 2 + b[1] + 14 + 2 * 34);
+  // v2 header: up to and including heat + cool, then the mode count (the tog byte of v4 sits between them)
+  const name = 2 + b[1], head = [...b.slice(0, name + 12), b[name + 13]], modes = b.slice(name + 14);
+  const v2 = new Uint8Array([...head, ...modes.slice(0, 26), ...modes.slice(34, 60)]);             // drop the two v3 and six v4 bytes of each mode
   v2[0] = 2;
   const old = decodeWeapon(v2);
   assert.deepEqual(old, WEAPONS[WI.REDLINE], 'a v2 Redline decodes to exactly the current Redline');
@@ -179,7 +181,7 @@ test('bots understand the ARC-X: bolts as the staple, the vortex against groups,
 test('the ARC-X is on the maps, in the gun game ladder, in sandbox loadouts and in generated arenas', () => {
   for (const i of [2, 3, 5]) assert.ok(builtinMap(i).items.some((it) => it[0] === 5 && it[9] === 10 + AI), `map ${i} has an ARC-X pickup`);
   const gg = new Sim({ map: arena(), mode: M.GG, bots: 0, seed: 1 });
-  assert.equal(gg.ggLevels(), 14); assert.equal(gg.ggWeapon(0), AI, 'the ladder now starts with it');
+  assert.equal(gg.ggLevels(), 16); assert.equal(gg.ggWeapon(0), 15, 'the ladder starts with the last built-in'); assert.equal(gg.ggWeapon(2), AI, 'the ARC-X is the third step');
   const surv = new Sim({ map: builtinMap(2), mode: M.SURV, bots: 0, seed: 1 }), p = surv.addPlayer('P', {});
   surv.spawn(p);
   assert.ok(surv.take(p, 10 + AI), 'it can be picked up in Survival');

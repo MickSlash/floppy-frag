@@ -18,6 +18,8 @@ const FIELDS = [
   ['grav', 'w_grav', 0, 3, 0.05, PROJ], ['bnc', 'w_bnc', 0, 10, 1, PROJ], ['life', 'w_life', 0.2, 20, 0.1, PROJ],
   ['rad', 'w_rad', 0, 10, 0.1, HIT | PROJ], ['knock', 'w_knock', -30, 30, 0.5, ALL], ['self', 'w_self', 0, 30, 0.5, ALL],
   ['cost', 'w_cost', 1, 20, 1, ALL], ['head', 'w_head', 1, 4, 0.1, HIT | BEAM], ['chg', 'w_chg', 0, 3, 0.1, ALL], ['pc', 'w_pc', 0, 1, 1, ALL], ['chain', 'w_chain', 0, 3, 1, HIT | PROJ | BEAM],
+  // the hook, tether and device components (sanitizeWeapon zeroes the ones a mode cannot use)
+  ['pull', 'w_pull', 0, 40, 1, PROJ], ['combo', 'w_combo', 0, 150, 1, PROJ], ['ck', 'w_ck', 0, 20, 0.5, PROJ], ['al', 'w_al', 0, 1, 1, PROJ], ['dur', 'w_dur', 0, 8, 0.1, PROJ], ['bug', 'w_bug', 0, 50, 1, PROJ],
 ];
 // Values given to fields that the chosen type ignores, so nothing invisible keeps acting.
 const NEUTRAL = { n: 1, grav: 0, bnc: 0, rad: 0, head: 1.5 };
@@ -119,7 +121,7 @@ export class WeaponEditor {
     const d = this.d, R = this.app.R, m = d.modes[0];
     const mk = [d.hue, d.body, d.size, d.parts].join(), pk = m.k === K.PROJ ? m.ps + ',' + d.hue : '';
     if (mk !== this.mk) { R.free(this.mesh); this.mesh = R.mesh(weaponMesh(d)); this.mk = mk; }
-    if (pk !== this.pk) { R.free(this.pmesh); this.pmesh = pk ? R.mesh(projMesh(m.ps, d)) : null; this.pk = pk; }
+    if (pk !== this.pk) { R.free(this.pmesh); this.pmesh = pk ? R.mesh(projMesh(m.ps, d, 0)) : null; this.pk = pk; }
     if (!this.ped) {                                          // turntable under the weapon
       const b = new MB();
       b.cyl(0, -0.025, 0, 0.36, 0.4, 0.05, 24, [0.2, 0.22, 0.42]); b.cyl(0, 0.004, 0, 0.3, 0.3, 0.008, 24, [0.16, 0.65, 0.63], 0.6);
@@ -267,8 +269,8 @@ export class WeaponEditor {
       const auto = h('input', { type: 'checkbox', checked: !!m.auto, 'data-k': p + 'auto', onchange: () => { m.auto = auto.checked ? 1 : 0; this.changed(); } });
       kids.push(h('label.row.chk', auto, h('span', t('w_auto'))));
       if (m.k === K.PROJ) {
-        kids.push(this.lab('w_ps'), this.pick(p + 'ps', [0, 1, 2, 3, 4, 5, 6, 7].map((j) => t('ps' + j))), this.num(p + 'psz', 'w_psz', 0.1, 4, 0.05),
-          this.lab('we_behave'), this.bits(p + 'flags', [1, 2, 4, 8, 16].map((b) => [b, t('w_f' + b)])));
+        kids.push(this.lab('w_ps'), this.pick(p + 'ps', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((j) => t('ps' + j))), this.num(p + 'psz', 'w_psz', 0.1, 4, 0.05),
+          this.lab('we_behave'), this.bits(p + 'flags', [1, 2, 4, 8, 16, 32, 64, 128].map((b) => [b, t('w_f' + b)])));
       }
       kids.push(this.lab('w_fx'), this.pick(p + 'fx', Array.from({ length: FXS }, (x, j) => t('we_fx' + j))),
         this.lab('w_sound'), this.pick(p + 'sw', [0, 1, 2, 3, 4].map((j) => t('we_sw' + j))),
@@ -322,7 +324,7 @@ export class WeaponEditor {
         this.lab('w_shape'), this.pick('body', Array.from({ length: BODIES }, (x, i) => t('we_body' + i))),
         this.num('size', 'w_sizeW', 0.5, 1.8, 0.05),
         this.lab('w_parts'), this.bits('parts', Array.from({ length: PARTS }, (x, i) => [1 << i, t('we_part' + i)]))),
-      this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s'), this.num('heat', 'w_heat', 0, 50, 0.5, ' %'), this.num('cool', 'w_cool', 5, 100, 1, ' %/s')),
+      this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s'), this.num('heat', 'w_heat', 0, 50, 0.5, ' %'), this.num('cool', 'w_cool', 5, 100, 1, ' %/s'), this.num('tog', 'w_tog', 0, 1, 1)),
       this.modeSec(0), this.modeSec(1),
       this.sec('e_code',
         code, h('div.chips', bt('e_copy', () => {

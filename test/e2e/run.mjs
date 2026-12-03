@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { root } from './lib.mjs';
 
-const suites = ['play.e2e.mjs', 'weapons.e2e.mjs', 'mapedit.e2e.mjs', 'wepedit.e2e.mjs', 'ios.e2e.mjs'];
+const suites = ['play.e2e.mjs', 'weapons.e2e.mjs', 'newwep.e2e.mjs', 'mapedit.e2e.mjs', 'wepedit.e2e.mjs', 'ios.e2e.mjs'];
 let failed = 0;
 const lines = [];
 for (const s of suites) {

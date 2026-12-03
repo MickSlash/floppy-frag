@@ -8,9 +8,9 @@ import path from 'node:path';
 import net from 'node:net';
 import { startServer } from '../src/server/server.js';
 import { Client, connect, rawConnect, sleep } from './wsclient.js';
-import { C, S, T, PROTO } from '../src/shared/defs.js';
+import { C, S, T, E, M, B, PROTO } from '../src/shared/defs.js';
 import { Writer, utf8enc } from '../src/shared/util.js';
-import { generateArena, mapCode, mapFromCode, MAP_NAMES } from '../src/shared/maps.js';
+import { generateArena, mapCode, mapFromCode, sanitizeMap, MAP_NAMES } from '../src/shared/maps.js';
 import { checkMap } from '../src/shared/nav.js';
 import { WEAPONS, randomWeapon, weaponCode, weaponFromCode } from '../src/shared/weapons.js';
 
@@ -143,7 +143,7 @@ test('two players in a private lobby: join by code, host starts, both play and s
   for (const c of [a, b]) {
     assert.equal(c.start.proto, PROTO);
     assert.equal(c.start.snapEvery, 3);
-    assert.equal(c.start.cfg.weapons.length, 14);
+    assert.equal(c.start.cfg.weapons.length, 16);
     assert.equal(c.lobby.state, 'game');
     assert.ok(c.me, 'own block present');
   }
@@ -226,8 +226,8 @@ test('custom map and custom weapon are synced to every client', async () => {
   for (const c of [a, b]) {
     assert.equal(c.start.cfg.map.name, want.name);
     assert.deepEqual(c.start.cfg.map.items, want.items);
-    assert.equal(c.start.cfg.weapons.length, 15);
-    assert.deepEqual(c.start.cfg.weapons[14], weaponFromCode(wcode));
+    assert.equal(c.start.cfg.weapons.length, 17);
+    assert.deepEqual(c.start.cfg.weapons[16], weaponFromCode(wcode));
     assert.deepEqual(c.start.cfg.weapons[0], WEAPONS[0]);
     assert.equal(c.start.cfg.mode, 3);
     assert.equal(c.start.cfg.score, 30);
@@ -476,4 +476,80 @@ test('connection limit per IP is enforced (separate server, maxPerIp 2)', async 
     assert.equal((await fetch('http://127.0.0.1:' + s2.port + '/')).status, 404);   // no client build there
     await Promise.all([b.close(), d.close(), c.close()]);
   } finally { await s2.close(); }
+});
+
+// ------------------------------------------------------------------ SPIKE-X and Data Bomb over a bad connection
+
+/**
+ * Two real clients on a small open arena in Sandbox (everybody owns every weapon), both behind a jittery link.
+ * WebSocket is TCP, so a lost packet shows up as a late burst: the wide lag range below reproduces exactly that.
+ */
+async function weaponDuel(lagRange) {
+  const [a, b] = await party(2, ['Hooker', 'Catch'], { lag: lagRange });
+  const { BOX, SPAWN } = T, h = 12;
+  const map = sanitizeMap({ name: 'duel', theme: 0, items: [
+    [BOX, -h, -1, -h, 2 * h, 1, 2 * h, 0, 0, 0], [BOX, -h - 1, -1, -h - 1, 1, 9, 2 * h + 2, 0, 1, 0], [BOX, h, -1, -h - 1, 1, 9, 2 * h + 2, 0, 1, 0],
+    [BOX, -h, -1, -h - 1, 2 * h, 9, 1, 0, 1, 0], [BOX, -h, -1, h, 2 * h, 9, 1, 0, 1, 0],
+    [SPAWN, -6, 0, -0.5, 1, 1, 1, 0, 0, 0], [SPAWN, 5, 0, -0.5, 1, 1, 1, 0, 0, 0], [SPAWN, -0.5, 0, 5, 1, 1, 1, 0, 0, 0], [SPAWN, -0.5, 0, -6, 1, 1, 1, 0, 0, 0]] });
+  a.op({ op: 'set', mapCode: mapCode(map), mode: M.SAND, bots: 0, time: 0 });
+  await b.until(() => b.lobby.cfg.custom && b.lobby.cfg.mode === M.SAND, 6000, 'settings');
+  a.op({ op: 'start', force: true });
+  await Promise.all([playing(a), playing(b)]);
+  // each client keeps what it was told: positions of the others, and every weapon event in arrival order
+  for (const c of [a, b]) {
+    c.pos = new Map(); c.evlog = []; c.seen = { tb: 0, hk: -1, sel: 0, gl: 0 }; c.lastTick = -1;
+    c.waiters.push(() => {
+      const s = c.snap;
+      if (!s || s.tick === c.lastTick) return;
+      c.lastTick = s.tick;
+      for (const p of s.pl) if (p.mask & 1) c.pos.set(p.id, p);
+      for (const e of s.ev) if (e[0] >= E.HOOK) c.evlog.push(e);
+      if (s.me) { if (s.me.tb) c.seen.tb = 1; if (s.me.hk >= 0) c.seen.hk = s.me.hk; if (s.me.sel) c.seen.sel = 1; if (s.me.gl > 0) c.seen.gl = 1; }
+    });
+  }
+  /** Send inputs that aim at the other player; `btn(frame)` chooses the buttons. */
+  const drive = (c, other, w, btn) => {
+    c.stopInputs(); let n = 0;
+    c.timer = setInterval(() => {
+      const t = c.pos.get(other.start.pid), me = c.me;
+      const yaw = t && me ? Math.atan2(t.z - me.z, t.x - me.x) : 0;
+      c.input({ f: 0, w, yaw, pitch: 0, b: btn(n++) });
+    }, 16);
+  };
+  return { a, b, drive };
+}
+const has = (c, type, f) => c.evlog.some((e) => e[0] === type && (!f || f(e)));
+
+test('SPIKE-X over a jittery link (60-260 ms each way): hook, reel, contact hit and release reach both clients identically', async () => {
+  const { a, b, drive } = await weaponDuel([60, 260]);
+  const A = a.start.pid, Bid = b.start.pid;
+  drive(b, a, 255, () => 0);
+  drive(a, b, 14, (n) => (n % 40 < 3 ? B.FIRE : 0));          // tap fire about every 0.65 s
+  await a.until(() => has(a, E.HOOK, (e) => e[1] === A && e[2] === Bid), 15000, 'the hook');
+  await Promise.all([a, b].map((c) => c.until(() => has(c, E.UNHOOK, (e) => e[1] === A && e[2] === Bid), 8000, 'the release')));
+  assert.equal(a.seen.tb, 1, 'the owner was told its weapon is busy');
+  assert.equal(b.seen.hk, A, 'the catch was told who is reeling it in (victim-side prediction input)');
+  const un = a.evlog.find((e) => e[0] === E.UNHOOK);
+  assert.ok(un[3] === 1 || un[3] === 0, 'released by contact or by a snapped cable: ' + un[3]);
+  // both clients got the same weapon events in the same order
+  await sleep(700);
+  const key = (c) => c.evlog.filter((e) => e[0] === E.HOOK || e[0] === E.UNHOOK).map((e) => e.join(',')).join('|');
+  const ka = key(a), kb = key(b), n = Math.min(ka.length, kb.length);
+  assert.ok(n > 0); assert.equal(ka.slice(0, n), kb.slice(0, n));
+  assert.equal(a.bad, null); assert.equal(b.bad, null);
+  await done(a, b);
+});
+
+test('Data Bomb over a jittery link: the protocol switch is server-side, and the field reaches both clients with the same numbers', async () => {
+  const { a, b, drive } = await weaponDuel([60, 260]);
+  drive(b, a, 255, () => 0);
+  // switch to Protocol 21 (retried until the server confirms it: weapons are locked during the warm-up), then throw
+  drive(a, b, 15, (n) => (a.me && !a.me.sel ? (n % 60 < 3 ? B.ALT : 0) : n % 90 < 3 ? B.FIRE : 0));
+  await a.until(() => a.seen.sel === 1, 8000, 'selected protocol in the own snapshot');
+  await Promise.all([a, b].map((c) => c.until(() => has(c, E.FIELD), 12000, 'the corruption field')));
+  const fa = a.evlog.find((e) => e[0] === E.FIELD), fb = b.evlog.find((e) => e[0] === E.FIELD);
+  assert.deepEqual(fa, fb);
+  assert.equal(fa[6], 15); assert.ok(Math.abs(fa[4] - 5) < 0.06 && Math.abs(fa[5] - 4.5) < 0.06);
+  assert.equal(a.bad, null); assert.equal(b.bad, null);
+  await done(a, b);
 });

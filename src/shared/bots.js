@@ -4,7 +4,7 @@ import { DT, B, M, PK, PHASE } from './defs.js';
 import { clamp, angDiff, lerp } from './util.js';
 import { los, PH, groundBelow } from './world.js';
 import { findPath, edgeType, EDGE } from './nav.js';
-import { weaponScore, K } from './weapons.js';
+import { weaponScore, K, F } from './weapons.js';
 
 export const PERS = { AGGRO: 0, DEFENSIVE: 1, SNIPER: 2, CHAOTIC: 3, SUPPORT: 4, COWARD: 5 };
 export const PERS_NAMES = ['aggressive', 'defensive', 'sniper', 'chaotic', 'support', 'coward'];
@@ -28,7 +28,7 @@ export function newBrain(pers, skill, rnd) {
   return {
     pers: pers | 0, skill, rnd, path: null, pi: 0, goalT: 0, goalKind: 0, tgt: -1, vis: false, seenT: 0, sx: 0, sy: 0, sz: 0,
     react: 0, errY: 0, errP: 0, errT: 0, tErrY: 0, tErrP: 0, strafe: 1, strafeT: 0, think: rnd() * 0.2, stuckT: 0, lx: 0, lz: 0,
-    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 26 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
+    burstT: 0, fireTog: 0, wantW: 255, wepT: 0, taste: Array.from({ length: 28 }, () => 0.6 + rnd() * 1.0), spreadAdd: 0, dmgScale: 1, hopT: 0, s: skill,
     cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 },
   };
 }
@@ -150,7 +150,7 @@ function decide(sim, p, b) {
   }
   // grab something useful that is close by, even in the middle of a fight
   let owned = 0;
-  for (let i = 0; i < 26; i++) owned += (p.own >>> i) & 1;
+  for (let i = 0; i < 28; i++) owned += (p.own >>> i) & 1;
   if (!p.mob && b.goalKind !== 2 && (owned < 3 || rnd() < 0.3)) {
     const k = nearestPickup(sim, p, (kind) => (kind >= PK.WEAPON ? !((p.own >>> (kind - PK.WEAPON)) & 1) && sim.mode !== M.GG && sim.mode !== M.INSTA && !(sim.mods & 36) : kind === PK.ARMOR ? p.armor < 50 : kind === PK.MEGA));
     if (k && Math.hypot(k.x - p.x, k.z - p.z) < (owned < 3 ? 26 : 12) && plan(sim, p, b, k.x, k.y, k.z, 2, 5)) return;
@@ -231,7 +231,18 @@ export function botThink(sim, p) {
 
   // ---- aiming
   let wantYaw = p.yaw, wantPitch = 0, canFire = false;
-  const def = sim.defs[p.wi], m = def.modes[0];
+  const def = sim.defs[p.wi], m = def.modes[def.tog ? p.sel : 0], hook = m.flags & F.HOOK;
+  // ---- corruption fields: step out of an enemy one (from Easy up); a tether cannot be outrun, so no special case there
+  if (s >= 1) for (const f of sim.fields) {
+    const o = sim.byId(f.o), dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz);
+    if (o !== p && !(o && sim.ally(o, p)) && d < f.r + 1.5 && Math.abs(p.y - f.y) < f.r) { mx += dx / (d || 1) * 2; mz += dz / (d || 1) * 2; }
+  }
+  // ---- incoming spikes: good bots sidestep a hook that is flying at them (the better the bot, the more often)
+  if (p.ground && rnd() < tab('dodge', s) * 0.25) for (const pr of sim.proj) {
+    if (!(pr.m.flags & F.HOOK) || pr.o === p.id) continue;
+    const dx = p.x - pr.x, dz = p.z - pr.z, d = Math.hypot(dx, dz), sp = Math.hypot(pr.vx, pr.vz) || 1;
+    if (d < 14 && (dx * pr.vx + dz * pr.vz) / (d * sp) > 0.96) { mx += -pr.vz / sp * b.strafe * 3; mz += pr.vx / sp * b.strafe * 3; if (s >= 3) wantJump = true; }
+  }
   if (tgt && tgt.alive && b.vis) {
     const sc = sim.ph.scale;
     let tx = tgt.x - p.x, ty = tgt.y + (m.rad > 1.5 && tgt.ground ? 0.1 : 1.15) * sc - sim.eyeY(p), tz = tgt.z - p.z;
@@ -252,7 +263,7 @@ export function botThink(sim, p) {
     if (b.react > 0) b.react -= DT;
     const off = Math.abs(angDiff(p.yaw, Math.atan2(tz, tx))) + Math.abs(p.pitch - Math.atan2(ty, Math.hypot(tx, tz)));
     const tol = 0.05 + tab('err', s) * 1.3 + (m.rad > 1 ? 0.08 : 0) + (m.spread * m.n > 10 ? 0.1 : 0) + 0.6 / dist;
-    canFire = b.react <= 0 && off < tol && !(m.rad > 1 && dist < m.rad * 0.7) && !(m.k === K.CONE && dist > m.spd);
+    canFire = b.react <= 0 && off < tol && !(m.rad > 1 && dist < m.rad * 0.7) && !(m.k === K.CONE && dist > m.spd) && !p.tb;
     // fight movement: strafe, keep distance, avoid walking off edges
     const dodge = tab('dodge', s);
     b.strafeT -= DT;
@@ -294,10 +305,28 @@ export function botThink(sim, p) {
       if (alt && alt.flags & 4) for (const q of sim.players) if (q.alive && q !== p && !sim.ally(p, q) && Math.hypot(q.x - tgt.x, q.z - tgt.z) < 7) crowd++;
       const charged = alt && alt.chg > 0 && alt.k !== K.ZOOM && p.mag[p.wi] >= alt.cost && dist3 > Math.max(5, alt.rad * 1.3) && dist3 < 45
         && (alt.flags & 4 ? crowd >= 2 || (window && crowd >= 1 && rnd() < 0.3) : window || (b.pers === PERS.SNIPER && (sim.tick + p.id * 37) % 240 < 110));
-      const useAlt = charged || (alt && alt.k !== K.ZOOM && !alt.chg && (b.pers === PERS.CHAOTIC || b.pers === PERS.AGGRO) && window && p.mag[p.wi] >= alt.cost);
+      let useAlt = charged || (alt && alt.k !== K.ZOOM && !alt.chg && (b.pers === PERS.CHAOTIC || b.pers === PERS.AGGRO) && window && p.mag[p.wi] >= alt.cost);
+      let hold = false;
+      if (def.tog) {
+        // two protocols: corrupt a group (or, for the playful, anybody); blast a single target, and blast into a live field
+        // for the Error 404 reaction. Beginners never switch. ALT is the switch, so it is tapped, never fired.
+        let near = 0, field = false;
+        for (const q of sim.players) if (q.alive && q !== p && !sim.ally(p, q) && Math.hypot(q.x - tgt.x, q.z - tgt.z) < 6) near++;
+        for (const f of sim.fields) if (Math.hypot(f.x - tgt.x, f.z - tgt.z) < f.r + 2) field = true;
+        const want = s < 1 || !alt ? p.sel : field ? (s >= 2 ? 0 : p.sel) : near >= 2 || ((b.pers === PERS.CHAOTIC || b.pers === PERS.SUPPORT) && window) ? 1 : 0;
+        useAlt = false;
+        if (want !== p.sel) { hold = true; if (b.fireTog ^= 1) cmd.b |= B.ALT; }
+      } else if (hook && alt) {
+        // hook the lone target in reach; empty the magazine instead when it is too close, already immune, or there is a crowd
+        let near = 0;
+        for (const q of sim.players) if (q.alive && q !== p && !sim.ally(p, q) && Math.hypot(q.x - p.x, q.z - p.z) < 7) near++;
+        const reach = m.spd * m.life * 0.85;
+        useAlt = dist3 < 3.5 || (s >= 2 && (tgt.hkT > 0 || tgt.prot > 0 || near >= 2)) || dist3 > reach;
+        if (dist3 > reach * 1.4) hold = true;
+      }
       const mm = useAlt ? alt : m;
-      b.fireTog ^= 1;
-      if (mm.auto || mm.chg || b.fireTog) cmd.b |= useAlt ? B.ALT : B.FIRE;
+      if (!hold) b.fireTog ^= 1;
+      if (!hold && (mm.auto || mm.chg || b.fireTog)) cmd.b |= useAlt ? B.ALT : B.FIRE;
       if (alt && alt.k === K.ZOOM && b.pers === PERS.SNIPER && Math.hypot(tgt.x - p.x, tgt.z - p.z) > 14) cmd.b |= B.ALT;
     }
   }

@@ -34,16 +34,16 @@ test('the Redline is the 13th built-in: easy plasma rifle with a charged special
 
 test('weapon format v2 stores charge and heat; v1 codes made before the change still load', () => {
   const b = encodeWeapon(R);
-  assert.equal(b[0], 3);
-  // rebuild the same weapon in the old layout: no heat/cool bytes, 25-byte modes without the charge byte
-  const name = 1 + 1 + b[1], head = b.slice(0, name + 10), modes = b.slice(name + 10 + 2);        // modes[0] = mode count
-  const v1 = new Uint8Array([...head, modes[0], ...modes.slice(1, 26), ...modes.slice(29, 54)]);
-  assert.equal(b.length, name + 10 + 2 + 1 + 2 * 28); assert.equal(modes[0], 2);
+  assert.equal(b[0], 4);
+  // rebuild the same weapon in the old layout: no heat/cool/tog bytes, 25-byte modes without the charge byte
+  const name = 1 + 1 + b[1], head = b.slice(0, name + 10), modes = b.slice(name + 10 + 3);        // modes[0] = mode count
+  const v1 = new Uint8Array([...head, modes[0], ...modes.slice(1, 26), ...modes.slice(35, 60)]);
+  assert.equal(b.length, name + 10 + 3 + 1 + 2 * 34); assert.equal(modes[0], 2);
   v1[0] = 1;
   const old = decodeWeapon(v1);
   assert.equal(old.name, R.name); assert.equal(old.modes[0].dmg, 18); assert.equal(old.modes[1].rad, R.modes[1].rad);
   assert.equal(old.heat, 0, 'old weapons never overheat'); assert.equal(old.modes[1].chg, 0, 'and never charge');
-  assert.throws(() => decodeWeapon(Uint8Array.from(b, (x, i) => (i ? x : 4))), /version/);
+  assert.throws(() => decodeWeapon(Uint8Array.from(b, (x, i) => (i ? x : 5))), /version/);
   // hostile values are clamped
   const wild = sanitizeWeapon({ name: 'x', heat: 1e9, cool: -5, modes: [{ chg: 99 }, { k: K.ZOOM, chg: 2 }] });
   assert.equal(wild.heat, 50); assert.equal(wild.cool, 5); assert.equal(wild.modes[0].chg, 3); assert.equal(wild.modes[1].chg, 0, 'zoom cannot charge');

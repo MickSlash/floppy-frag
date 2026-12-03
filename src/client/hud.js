@@ -43,6 +43,7 @@ export class Hud {
   draw(game, dt) {
     this.resize();
     const g = this.g, cv = this.cv, W = cv.width, H = cv.height, u = this.u, app = this.app, set = app.set;
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; this.ms += (dt * 1000 - this.ms) * 0.1;
     if (!game.active) return;
@@ -50,6 +51,9 @@ export class Hud {
     const [ECOL, ACOL] = PAL[set.colorblind];
     const my = game.ents.get(game.myId) || { hp: 0, armor: 0, score: 0 };
     const def = game.defs[me.wi];
+    // reality corruption: the whole HUD slips sideways a few times a second (not with "reduce motion")
+    const gl = me.gl > 0 && me.alive;
+    if (gl && !set.motion) { const k = Math.floor(now * 7); g.setTransform(1, Math.sin(k * 5.1) * 0.012, 0, 1, Math.sin(k * 12.9) * 7 * u, Math.sin(k * 7.3) * 4 * u); }
 
     // ---- world-anchored: name tags and damage numbers
     for (const e of game.ents.values()) {
@@ -60,6 +64,7 @@ export class Hud {
       g.globalAlpha = a;
       this.mark(x, y - 16 * u, 6 * u, enemy, col);
       this.text(e.name, x, y - 26 * u, 13, '#fff', 'center');
+      if (game.inField(e.x, e.y + 0.9, e.z)) this.text('?', x + Math.sin(now * 5 + e.id) * 6 * u, y - (46 + 5 * Math.sin(now * 8 + e.id)) * u, 30, '#ff7ad9', 'center');
       if (enemy && (e === game.target || d < 12)) this.bar(x - 22 * u, y - 10 * u, 44 * u, 6 * u, e.hp / 100, col);
       g.globalAlpha = 1;
     }
@@ -148,12 +153,20 @@ export class Hud {
         }
       }
     }
+    // tether state, in words and shape: reeling somebody in / being reeled in
+    if (me.alive && (me.tb || me.hk >= 0)) this.text(me.tb ? '⛓ ' + t('reeling') : '⚠ ' + t('caught'), cx, cy + 40 * u, 16, me.tb ? '#b6ff5a' : '#ffb347', 'center');
+    // two-protocol device: which one is selected (number, shape and colour all differ)
+    if (me.alive && def && def.tog) this.text((me.sel ? '◆ 21 ' : '■ 20 ') + t('proto' + me.sel), W - 28 * u, H - 96 * u, 15, me.sel ? '#ff7ad9' : '#5fe8ff', 'right');
+    if (gl) this.text('▚ ' + t(game.hard && me.assist < 2 ? 'swapped' : 'glitched'), cx, cy + 78 * u, 15, '#ff7ad9', 'center');
+    if (game.ban) { const b = game.ban; g.globalAlpha = Math.min(1, b.t * 2); this.text(t(b.key), cx, cy - 92 * u, 34 * (b.t > 1.3 ? 1 + (b.t - 1.3) * 2 : 1), b.col, 'center'); g.globalAlpha = 1; }
     if (game.perfT > 0) { g.globalAlpha = Math.min(1, game.perfT * 2); this.text('◆ ' + t('perfect'), cx, cy - 58 * u, 24 * (game.perfT > 1.3 ? 1 + (game.perfT - 1.3) * 1.5 : 1), '#b8ffd9', 'center'); g.globalAlpha = 1; }
     if (game.hitT > 0) {
       const k = game.hitT / 0.22, r = (game.hitKill ? 22 : 14) * u * (1.3 - k * 0.3);
       g.strokeStyle = game.hitKill ? ECOL : game.hitHead ? '#ffd84a' : '#fff'; g.lineWidth = (game.hitKill ? 5 : 3) * u; g.globalAlpha = k;
       g.beginPath();
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(cx + a * r * 0.45, cy + b * r * 0.45); g.lineTo(cx + a * r, cy + b * r); }
+      // the second hit of a hook combo gets its own marker: a diamond around the cross
+      if (game.hitCombo) { g.strokeStyle = '#b6ff5a'; g.moveTo(cx, cy - r * 1.5); g.lineTo(cx + r * 1.5, cy); g.lineTo(cx, cy + r * 1.5); g.lineTo(cx - r * 1.5, cy); g.closePath(); }
       g.stroke(); g.globalAlpha = 1;
     }
 

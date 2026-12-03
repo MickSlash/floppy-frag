@@ -2,14 +2,18 @@
 // Runs on the dedicated server and, unchanged, inside the browser for offline play.
 import { DT, TICK, B, M, MOD, E, MEDAL, SAY, PK, PHASE, MAX_PLAYERS, MAX_WEAPONS, sanitizeMods } from './defs.js';
 import { clamp, rng, angDiff } from './util.js';
-import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, los, hit, updateDoors, boxFree } from './world.js';
-import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon, PERFECT_BONUS } from './weapons.js';
+import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, los, hit, updateDoors, boxFree, tug } from './world.js';
+import { WEAPONS, K, F, initWeapons, giveWeapon, wepStep, sanitizeWeapon, PERFECT_BONUS, glitchCmd } from './weapons.js';
 
 /** Chain lightning: reach of one jump (m) and how much of the damage survives each jump. */
 export const CHAIN_RANGE = 8, CHAIN_KEEP = 0.6;
 
 /** Damage / knockback and blast-radius multipliers of a shot released at charge k (0..1). */
 const chargeDmg = (k) => 0.4 + 0.6 * k, chargeRad = (k) => 0.6 + 0.4 * k;
+/** Error 404: the blast set off when an explosion reacts with a corruption field. */
+const ERR404 = { rad: 7, dmg: 30, knock: 16 };
+/** Seconds a Critical Bug lasts, and how long a hooked player cannot be hooked again after the tether ends. */
+export const BUG_TIME = 8, HOOK_REST = 3;
 import { buildNav } from './nav.js';
 import { botThink, newBrain } from './bots.js';
 
@@ -33,6 +37,9 @@ export class Sim {
     this.rnd = rng((cfg.seed | 0) || 12345);
     this.players = [];
     this.proj = [];
+    this.teth = [];                            // energy tethers: {o, v, wi, m, t, lost, stall, best, hit}
+    this.fields = [];                          // corruption fields: {x, y, z, r, t, o, wi}
+    this.bugT = 0; this.bugBit = 0;
     this.pid = 1;
     this.picks = this.w.picks.map((p) => ({ ...p, t: 0 }));
     this.ev = [];
@@ -72,7 +79,7 @@ export class Sim {
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0,
       alive: false, hp: 0, armor: 0, prot: 0, respawn: 0.1, score: 0, kills: 0, deaths: 0, streak: 0, multi: 0, multiT: 0,
       lastBy: -1, lastByT: 0, nemesis: -1, assist: o.assist | 0, ggl: 0, hurtT: 0, hazT: 0, ping: 0, lag: 0, credit: 8,
-      hist: new Float32Array(HIST * 3), cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 }, ammoDirty: true, away: 0,
+      gl: 0, hkT: 0, dtT: 0, hist: new Float32Array(HIST * 3), cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 }, ammoDirty: true, away: 0,
     };
     initWeapons(p);
     if (o.bot) { p.bot = newBrain(o.pers, o.skill != null ? o.skill : this.skill, this.rnd); p.mob = o.mob | 0; }
@@ -135,6 +142,7 @@ export class Sim {
     p.spawnYaw = p.yaw;
     p.alive = true; p.hp = p.mob ? Math.min(150, 50 + this.wave * 10) : 100; p.armor = 0; p.crouch = 0; p.tcd = 0;
     p.prot = p.mob || this.cfg.training ? 0 : p.assist >= 2 ? 3 : 2;
+    p.gl = 0; p.hkT = 0;
     p.hurtT = 0; p.hazT = 0; p.lastByT = 0;     // a new life: old attackers get no credit for later falls
     this.loadout(p);
     for (let i = 0; i < HIST; i++) { p.hist[i * 3] = p.x; p.hist[i * 3 + 1] = p.y; p.hist[i * 3 + 2] = p.z; }
@@ -174,7 +182,7 @@ export class Sim {
       return;
     }
     if (this.phase === PHASE.END) return;
-    pmove(this.w, p, cmd, DT, this.ph);
+    pmove(this.w, p, glitchCmd(p, cmd, DT, this.hard), DT, this.ph);
     if (p.fx & 4) this.ev.push([E.PAD, p.id]);
     if (p.fx & 8) this.ev.push([E.TELE, p.id, p.x, p.y, p.z]);
     if (p.y < this.w.killY) return this.kill(p, null, -1, 0);
@@ -308,7 +316,88 @@ export class Sim {
     this.proj.splice(i, 1);
     const big = boom && pr.m.rad > 0;
     this.ev.push([E.PEND, pr.id, pr.x, pr.y, pr.z, big ? 1 : 0]);
-    if (big) this.explode(pr.x, pr.y, pr.z, pr.m, this.byId(pr.o), pr.wi, (this.mods & MOD.BIGBOOM ? 1.8 : 1) * pr.cr, pr, pr.c);
+    if (!big) return;
+    const m = pr.m, o = this.byId(pr.o);
+    this.explode(pr.x, pr.y, pr.z, m, o, pr.wi, (this.mods & MOD.BIGBOOM ? 1.8 : 1) * pr.cr, pr, pr.c);
+    if (m.flags & F.REACT) {
+      // Error 404: the nearest corruption field in reach is used up in a second, wider blast
+      const f = this.fields.find((f) => Math.hypot(f.x - pr.x, f.y - pr.y, f.z - pr.z) < f.r + m.rad * 0.5);
+      if (f) {
+        this.fields.splice(this.fields.indexOf(f), 1);
+        this.ev.push([E.ERR, f.x, f.y, f.z]);
+        this.explode(f.x, f.y + 0.3, f.z, ERR404, o, pr.wi, 1);
+      }
+    }
+    if (m.flags & F.GLITCH) {
+      if (this.fields.length > 7) this.fields.shift();
+      this.fields.push({ x: pr.x, y: pr.y, z: pr.z, r: m.rad, t: m.dur, o: pr.o, wi: pr.wi });
+      this.ev.push([E.FIELD, pr.x, pr.y, pr.z, m.rad, m.dur, pr.wi]);
+    }
+    // Critical Bug: a rare, harmless event in the chaotic lobbies (kind 0 moon gravity, 1 giant heads, 2 ducks, 3 pixels)
+    if (m.bug && this.hard && this.bugT <= 0 && this.phase === PHASE.PLAY && this.rnd() * 100 < m.bug) {
+      const k = (this.rnd() * 4) | 0;
+      this.bugT = BUG_TIME;
+      this.bugBit = [MOD.MOON, MOD.BIGHEAD, 0, 0][k] & ~this.mods;
+      if (this.bugBit) this.setMods(this.mods | this.bugBit);
+      this.ev.push([E.BUG, k, (this.rnd() * 256) | 0]);
+    }
+  }
+  /** Party lobbies (and the Chaos modifier) get the rowdier effects: swapped controls, Critical Bugs. */
+  get hard() { return this.mode === M.PARTY || !!(this.baseMods & MOD.CHAOS); }
+
+  // ---------------------------------------------------------------- hook and tether
+
+  /** A hook projectile hit `v`: join it to its owner unless either is busy, protected or was hooked a moment ago. */
+  hook(o, v, pr) {
+    const m = pr.m;
+    if (!o || !o.alive || !v.alive || v.prot > 0 || v.hkT > 0 || o.wi !== pr.wi || this.teth.some((t) => t.o === o.id || t.v === v.id || t.o === v.id)) return;
+    this.teth.push({ o: o.id, v: v.id, wi: pr.wi, m, t: 0, lost: 0, stall: 0, best: 1e9, hit: [] });
+    o.tb = 1;
+    v.hkT = m.dur + HOOK_REST;                  // no chaining the same victim again and again
+    this.push(v, 0, 4, 0);                      // yanked off their feet
+    this.ev.push([E.HOOK, o.id, v.id]);
+  }
+  unhook(t, how) {
+    const i = this.teth.indexOf(t), o = this.byId(t.o), v = this.byId(t.v);
+    if (i < 0) return;
+    this.teth.splice(i, 1);
+    if (o) { o.tb = 0; o.cd = Math.max(o.cd, 0.25); }
+    if (v) { v.hkT = Math.min(v.hkT, HOOK_REST); if (!how) { v.vx *= 0.35; v.vz *= 0.35; } }   // a snapped tether does not fling people
+    this.ev.push([E.UNHOOK, t.o, t.v, how]);
+  }
+  /** Current reel-in speed (it winds up over the first moments, which gives the cable its elastic snap). */
+  pullSpeed(t) { return t.m.pull * Math.min(1, 0.25 + t.t * 5); }
+  stepTeth(t) {
+    const o = this.byId(t.o), v = this.byId(t.v), m = t.m, sc = this.ph.scale;
+    t.t += DT;
+    // broken by: death or departure of either end, a weapon change, a teleport, or simply taking too long
+    if (!o || !v || !o.alive || !v.alive || o.wi !== t.wi || t.t > m.dur || (o.fx | v.fx) & 8) return this.unhook(t, 0);
+    const dx = o.x - v.x, dy = o.y - v.y, dz = o.z - v.z, d = Math.hypot(dx, dy, dz) || 1;
+    if (Math.hypot(dx, dz) < 1.5 * sc && Math.abs(dy) < 1.7 * sc) {
+      // arrived: impaled on the spike the magazine chambered meanwhile (half strength if none was left)
+      const full = !m.al || o.mag[o.wi] > 0;
+      v.vx = v.vz = 0;
+      this.push(v, -dx / d * 3, 3, -dz / d * 3);
+      this.unhook(t, full ? 1 : 2);
+      if (m.combo) this.damage(v, full ? m.combo : Math.ceil(m.combo / 2), o, t.wi, 8, v.x, v.y + sc, v.z);
+      return;
+    }
+    // the map is in the way (no line between the two, or no progress): the cable snaps
+    if (los(this.w, o.x, this.eyeY(o), o.z, v.x, v.y + 0.9 * sc, v.z)) t.lost = 0; else if ((t.lost += DT) > 0.3) return this.unhook(t, 0);
+    if (d < t.best - 0.03) { t.best = d; t.stall = 0; } else if ((t.stall += DT) > 0.5) return this.unhook(t, 0);
+    tug(v, o.x, o.y, o.z, this.pullSpeed(t));
+    // Double Trouble: the catch is dragged through another enemy
+    if (m.ck) for (const q of this.players) {
+      if (!q.alive || q === o || q === v || q.prot > 0 || t.hit.includes(q.id) || this.ally(o, q)) continue;
+      if (Math.abs(q.x - v.x) > 1.1 * sc || Math.abs(q.z - v.z) > 1.1 * sc || Math.abs(q.y - v.y) > 1.6 * sc) continue;
+      t.hit.push(q.id);
+      const ax = q.x - v.x, az = q.z - v.z, l = Math.hypot(ax, az) || 1;
+      this.push(q, ax / l * m.ck, m.ck * 0.5, az / l * m.ck);
+      this.push(v, 0, m.ck * 0.3, 0);
+      this.ev.push([E.BONK, o.id, v.id, q.id]);
+      // a small style bonus, at most every 10 s and never the winning point
+      if (this.phase === PHASE.PLAY && o.dtT <= 0 && (!this.scoreLimit || o.score < this.scoreLimit - 1)) { o.score++; o.dtT = 10; }
+    }
   }
 
   stepProj(pr) {
@@ -352,6 +441,7 @@ export class Sim {
             if (m.knock) this.push(victim, dx * m.knock * 0.5, 1 + Math.abs(m.knock) * 0.1, dz * m.knock * 0.5);
             this.damage(victim, m.dmg * pr.c, owner, pr.wi, 0, pr.x, pr.y, pr.z, 0, pr);
             if (m.chain) this.chain(victim, m, owner, pr.wi, m.dmg * pr.c);
+            if (m.flags & F.HOOK) this.hook(owner, victim, pr);
           }
           pr.direct = victim;
           return this.endProj(pr, true);
@@ -531,6 +621,14 @@ export class Sim {
       if (p.bot) this.playerCmd(p, botThink(this, p));
     }
     for (let i = this.proj.length - 1; i >= 0; i--) if (this.proj[i]) this.stepProj(this.proj[i]);
+    for (let i = this.teth.length - 1; i >= 0; i--) if (this.teth[i]) this.stepTeth(this.teth[i]);
+    // corruption fields mark the enemies standing in them (the mark outlives the field by a moment)
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const f = this.fields[i], o = this.byId(f.o);
+      if ((f.t -= DT) <= 0) { this.fields.splice(i, 1); continue; }
+      for (const q of this.players) if (q.alive && q !== o && q.prot <= 0 && !(o && this.ally(o, q)) && Math.hypot(q.x - f.x, q.y + 0.9 - f.y, q.z - f.z) < f.r) q.gl = Math.max(q.gl, 2.5);
+    }
+    if (this.bugT > 0 && (this.bugT -= DT) <= 0 && this.bugBit) { this.setMods(this.mods & ~this.bugBit); this.bugBit = 0; }
     updateDoors(w, this.players, DT);
 
     const playing = this.phase === PHASE.PLAY;
@@ -538,6 +636,8 @@ export class Sim {
       const hi = (this.tick & (HIST - 1)) * 3;
       p.hist[hi] = p.x; p.hist[hi + 1] = p.y; p.hist[hi + 2] = p.z;
       if (p.multiT > 0) p.multiT -= DT;
+      if (p.hkT > 0) p.hkT -= DT;
+      if (p.dtT > 0) p.dtT -= DT;
       if (p.lastByT > 0) p.lastByT -= DT;
       if (!p.alive) continue;
       // hazards

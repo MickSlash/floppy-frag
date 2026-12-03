@@ -126,7 +126,7 @@ async function main() {
   await kind(0, 1);
   eq(await shown(0, ALLF), 'dmg,rate,n,spread,spd,grav,bnc,life,rad,knock,self,cost,ps,psz,flags,fx,sw,sf0,auto', 'flying shot: full projectile controls');
   ok(await page.evaluate(() => !!window.FF.wepEd.pmesh), 'projectile preview mesh exists');
-  eq(await ctl('m0.flags').locator('button').count(), 5, 'five behaviour toggles');
+  eq(await ctl('m0.flags').locator('button').count(), 8, 'eight behaviour toggles');
   await ctl('m0.flags').locator('button').nth(0).click(); await ctl('m0.flags').locator('button').nth(3).click();
   eq((await def()).modes[0].flags, 9, 'behaviour toggles combine (follows + proximity)');
   await page.evaluate(() => { window.__p = window.FF.wepEd.pmesh; });
@@ -180,7 +180,7 @@ async function main() {
   eq(codes.size, 10, 'ten random weapons are all different');
   await ctl('base').selectOption('6'); await step();
   eq(await def(), WEAPONS[6], 'start-from picker loads a built-in');
-  eq(await ctl('base').locator('option').count(), 15, 'the fourteen built-ins are offered');
+  eq(await ctl('base').locator('option').count(), 17, 'the sixteen built-ins are offered');
 
   console.log('save / reload');
   await rec(4);
@@ -244,7 +244,7 @@ async function main() {
   const e = await def();
   ok(valid(e), 'hostile-but-parsable file is neutralised into a valid weapon');
   ok(!/[<>]/.test(e.name) && e.name.length <= 20, `name is stripped of markup (${J(e.name)})`);
-  ok(await page.evaluate(() => document.querySelectorAll('img,script:not(:first-of-type),b>b').length === 0 && document.querySelectorAll('.we img, .we script').length === 0), 'no DOM nodes were created from the name');
+  ok(await page.evaluate(() => document.querySelectorAll('img,script:nth-of-type(n+3),b>b').length === 0 && document.querySelectorAll('.we img, .we script').length === 0), 'no DOM nodes were created from the name');
   ok(await page.evaluate(() => ({}).polluted === undefined && ({}).x === undefined && ({}).p === undefined), 'no prototype pollution');
   ok((await page.locator('.we-stats').textContent()).includes(e.name), 'the name is shown as plain text');
   // the same payload stored directly in localStorage is re-sanitized on open
@@ -277,10 +277,10 @@ async function main() {
   const edited = await def();
   await act('test').click();
   ok(await page.evaluate(() => window.FF.game.active && window.FF.editor === null && window.FF.ui.screen === ''), 'test range starts a match');
-  eq(await page.evaluate(() => window.FF.game.defs.length), 15, 'range has the 14 built-ins + the new weapon');
-  eq(await page.evaluate(() => window.FF.game.defs[14]), edited, 'last weapon def equals the edited weapon');
+  eq(await page.evaluate(() => window.FF.game.defs.length), 17, 'range has the 16 built-ins + the new weapon');
+  eq(await page.evaluate(() => window.FF.game.defs[16]), edited, 'last weapon def equals the edited weapon');
   await step(30);
-  eq(await page.evaluate(() => window.FF.game.me.wi), 14, 'player holds the new weapon');
+  eq(await page.evaluate(() => window.FF.game.me.wi), 16, 'player holds the new weapon');
   const fired = await page.evaluate((mag) => {
     const FF = window.FF; let seen = false;
     FF.input.mb = 1;

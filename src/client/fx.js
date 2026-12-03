@@ -10,28 +10,29 @@ export class Fx {
     // particle pool (struct of arrays): position, velocity, colour, size, life, flags
     this.n = 0;
     this.p = new Float32Array(MAXP * 12);        // x y z vx vy vz r g b size life maxLife
-    this.f = new Uint8Array(MAXP * 2);           // [0]: 1 = alpha (not additive)  [1]: gravity x10
+    this.f = new Uint8Array(MAXP * 2);           // [0]: 1 = alpha (not additive), 2 = square "pixel"  [1]: gravity x10
     this.beams = [];
+    this.rings = [];                             // expanding shock rings, drawn by the game: {x, y, z, r0, r1, col, life, max}
     this.debris = [];
     this.add = new Float32Array(MAXP * 54);
     this.alp = new Float32Array(600 * 54);
     this.shake = 0;
     this.budget = 1;                             // particle density (graphics preset)
   }
-  spark(x, y, z, vx, vy, vz, c, size, life, grav = 0, alpha = false) {
+  spark(x, y, z, vx, vy, vz, c, size, life, grav = 0, alpha = false, sq = false) {
     let i = this.n;
     if (i >= MAXP) i = (Math.random() * MAXP) | 0; else this.n++;
     const p = this.p, o = i * 12;
     p[o] = x; p[o + 1] = y; p[o + 2] = z; p[o + 3] = vx; p[o + 4] = vy; p[o + 5] = vz;
     p[o + 6] = c[0]; p[o + 7] = c[1]; p[o + 8] = c[2]; p[o + 9] = size; p[o + 10] = life; p[o + 11] = life;
-    this.f[i * 2] = alpha ? 1 : 0; this.f[i * 2 + 1] = grav * 10;
+    this.f[i * 2] = (alpha ? 1 : 0) | (sq ? 2 : 0); this.f[i * 2 + 1] = grav * 10;
   }
   /** Radial burst of n particles. */
-  burst(x, y, z, n, speed, c, size, life, grav = 0, alpha = false, up = 0) {
+  burst(x, y, z, n, speed, c, size, life, grav = 0, alpha = false, up = 0, sq = false) {
     n = Math.ceil(n * this.budget);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283, b = Math.acos(Math.random() * 2 - 1), s = speed * (0.3 + Math.random() * 0.7);
-      this.spark(x, y, z, Math.sin(b) * Math.cos(a) * s, Math.cos(b) * s + up, Math.sin(b) * Math.sin(a) * s, c || HUES[i % 6], size * (0.6 + Math.random() * 0.8), life * (0.5 + Math.random() * 0.7), grav, alpha);
+      this.spark(x, y, z, Math.sin(b) * Math.cos(a) * s, Math.cos(b) * s + up, Math.sin(b) * Math.sin(a) * s, c || HUES[i % 6], size * (0.6 + Math.random() * 0.8), life * (0.5 + Math.random() * 0.7), grav, alpha, sq);
     }
   }
   /** Impact effect by weapon fx preset (0-7) with the weapon's glow colour. */
@@ -43,6 +44,7 @@ export class Fx {
       case 4: this.burst(x, y, z, 6, 2.5, col, 0.12, 0.35, 0.5); this.spark(x, y, z, 0, 0, 0, col, 0.5, 0.15); break;
       case 6: this.burst(x, y, z, 10, 6, [0.8, 0.9, 1], 0.05, 0.3); this.spark(x, y, z, 0, 0, 0, col, 0.7, 0.18); break;
       case 7: this.burst(x, y, z, 8, 2, [0.7, 0.4, 1], 0.1, 0.5, -0.3); break;
+      case 8: this.burst(x, y, z, 6, 3, col, 0.07, 0.4, 0.6, false, 0, true); break;                 // pixels
       default: for (let i = 0; i < 5 * this.budget; i++) this.spark(x, y, z, nx * 3 + (Math.random() - 0.5) * 5, ny * 3 + Math.random() * 3, nz * 3 + (Math.random() - 0.5) * 5, [1, 0.85, 0.4], 0.04, 0.25 + Math.random() * 0.2, 1);
     }
   }
@@ -51,6 +53,8 @@ export class Fx {
     this.spark(x, y, z, 0, 0, 0, [1, 0.95, 0.8], r * (flashOk ? 1.1 : 0.6), 0.16);
     this.spark(x, y, z, 0, 0, 0, col, r * 1.5, 0.3);
     if (kind === 7) { this.burst(x, y, z, 30, -r * 1.2, [0.7, 0.4, 1], 0.14, 0.5); return; }
+    // digital: the device bursts into square pixels of data, with a flat shock ring
+    if (kind === 8) { this.burst(x, y, z, 36 * k + 10, r * 3.4, col, 0.13, 0.75, 0.7, false, 1, true); this.burst(x, y, z, 10 * k, r * 2, [1, 1, 1], 0.07, 0.5, 0.4, false, 0, true); this.ring(x, y, z, 0.3, r, col, 0.45); return; }
     this.burst(x, y, z, 26 * k + 8, r * 3.2, kind === 4 ? col : [1, 0.6, 0.15], 0.16, 0.45, 0.6);
     this.burst(x, y, z, 14 * k + 4, r * 4.5, [1, 0.9, 0.5], 0.05, 0.6, 1.2);
     this.burst(x, y + 0.2, z, 10 * k + 3, r * 0.9, [0.35, 0.33, 0.36], 0.5, 1.1, -0.15, true, 0.8);
@@ -68,6 +72,9 @@ export class Fx {
       px = x; py = y; pz = z;
     }
   }
+  /** A beam for this frame only (tethers, aim previews): redrawn by the caller every frame. */
+  line(ax, ay, az, bx, by, bz, col, width) { if (this.beams.length < 200) this.beams.push({ ax, ay, az, bx, by, bz, col, width, life: 1, max: 1, once: 1 }); }
+  ring(x, y, z, r0, r1, col, life) { if (this.rings.length < 16) this.rings.push({ x, y, z, r0, r1, col, life, max: life }); }
   beam(ax, ay, az, bx, by, bz, col, width, life) { if (this.beams.length < 120) this.beams.push({ ax, ay, az, bx, by, bz, col, width, life, max: life }); }
   /** A body part flying off: mesh + ballistic motion + spin. */
   chunk(mesh, x, y, z, vx, vy, vz, world, scale) {
@@ -93,7 +100,8 @@ export class Fx {
       const d = 1 - 1.8 * dt;
       p[o + 3] *= d; p[o + 5] *= d;
     }
-    for (let i = this.beams.length - 1; i >= 0; i--) if ((this.beams[i].life -= dt) <= 0) this.beams.splice(i, 1);
+    for (let i = this.beams.length - 1; i >= 0; i--) if (this.beams[i].once || (this.beams[i].life -= dt) <= 0) this.beams.splice(i, 1);
+    for (let i = this.rings.length - 1; i >= 0; i--) if ((this.rings[i].life -= dt) <= 0) this.rings.splice(i, 1);
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
       d.life -= dt;
@@ -119,14 +127,14 @@ export class Fx {
       let o = n * 54;
       const put = (sa, sb, tu, tv) => {
         buf[o++] = cx + ax * sa + bx * sb; buf[o++] = cy + ay * sa + by * sb; buf[o++] = cz + az * sa + bz * sb;
-        buf[o++] = uvx ? 2 : tu; buf[o++] = tv; buf[o++] = c0; buf[o++] = c1; buf[o++] = c2; buf[o++] = a;
+        buf[o++] = uvx === 1 ? 2 : tu * (uvx ? 0.24 : 1); buf[o++] = tv * (uvx ? 0.24 : 1); buf[o++] = c0; buf[o++] = c1; buf[o++] = c2; buf[o++] = a;
       };
       put(-1, -1, -1, -1); put(1, -1, 1, -1); put(1, 1, 1, 1); put(-1, -1, -1, -1); put(1, 1, 1, 1); put(-1, 1, -1, 1);
     };
     for (let i = 0; i < this.n; i++) {
       const o = i * 12, k = p[o + 10] / p[o + 11], s = p[o + 9] * (this.f[i * 2] ? 1 : 0.5 + k * 0.5);
-      if (this.f[i * 2]) { if (nb < 600) quad(this.alp, nb++, p[o], p[o + 1], p[o + 2], r[0] * s, r[1] * s, r[2] * s, u[0] * s, u[1] * s, u[2] * s, p[o + 6], p[o + 7], p[o + 8], Math.min(1, k * 2) * 0.85, 0); }
-      else quad(this.add, na++, p[o], p[o + 1], p[o + 2], r[0] * s, r[1] * s, r[2] * s, u[0] * s, u[1] * s, u[2] * s, p[o + 6], p[o + 7], p[o + 8], k, 0);
+      if (this.f[i * 2] & 1) { if (nb < 600) quad(this.alp, nb++, p[o], p[o + 1], p[o + 2], r[0] * s, r[1] * s, r[2] * s, u[0] * s, u[1] * s, u[2] * s, p[o + 6], p[o + 7], p[o + 8], Math.min(1, k * 2) * 0.85, 0); }
+      else quad(this.add, na++, p[o], p[o + 1], p[o + 2], r[0] * s, r[1] * s, r[2] * s, u[0] * s, u[1] * s, u[2] * s, p[o + 6], p[o + 7], p[o + 8], k, this.f[i * 2] & 2);
     }
     for (const b of this.beams) {
       if (na >= MAXP) break;
@@ -138,6 +146,8 @@ export class Fx {
       const l = Math.hypot(sx, sy, sz) || 1, w = b.width * (0.4 + 0.6 * b.life / b.max);
       sx = sx / l * w; sy = sy / l * w; sz = sz / l * w;
       quad(this.add, na++, mx, my, mz, dx / 2, dy / 2, dz / 2, sx, sy, sz, b.col[0], b.col[1], b.col[2], b.life / b.max, 1);
+      // cables and previews must also read against a bright floor: a solid ribbon underneath the glow
+      if (b.once && nb < 600) quad(this.alp, nb++, mx, my, mz, dx / 2, dy / 2, dz / 2, sx, sy, sz, b.col[0] * 0.7, b.col[1] * 0.7, b.col[2] * 0.7, 0.9, 1);
     }
     return [na, nb];
   }

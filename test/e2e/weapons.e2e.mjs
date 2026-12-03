@@ -165,8 +165,9 @@ try {
     c.eq(await p.evaluate(() => window.FF.game.me.assist), 2, 'Easy Fun: wide perfect-charge window (assist 2)');
     const cdp = await ctx.newCDPSession(p);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: alt.x, y: alt.y, id: 1 }] });
-    await p.evaluate(() => window.FF.step(50));
-    c.ok((await me(p)).ch > 0.5, 'holding the touch button charges the vortex');
+    // auto-fire may have shot at a passing robot a moment ago: the charge starts when that shot's cooldown is over
+    await p.evaluate(() => { const g = window.FF.game; for (let i = 0; i < 60 && !(g.me.ch > 0); i++) window.FF.step(1); window.FF.step(49); });
+    c.ok((await me(p)).ch > 0.5, 'holding the touch button charges the vortex (and takes the trigger away from auto-fire)');
     await p.evaluate(() => window.FF.step(42));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await p.evaluate(() => window.FF.step(3));

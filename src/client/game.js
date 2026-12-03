@@ -2,16 +2,16 @@
 // predicts the local player, interpolates everyone else, and renders the world.
 import { DT, B, C, S, E, M, MOD, PK, PHASE, PROTO, MEDAL, MAX_WEAPONS } from '../shared/defs.js';
 import { Writer, Reader, clamp, angDiff, lerp } from '../shared/util.js';
-import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, hit, updateDoors, groundBelow } from '../shared/world.js';
-import { WEAPONS, K, F, initWeapons, wepStep, MIN_CHARGE, perfectWindow } from '../shared/weapons.js';
+import { buildWorld, pmove, physFor, PH, rayWorld, rayBox, hit, updateDoors, groundBelow, tug } from '../shared/world.js';
+import { WEAPONS, K, F, initWeapons, wepStep, MIN_CHARGE, perfectWindow, glitchCmd } from '../shared/weapons.js';
 import { THEMES } from '../shared/maps.js';
 import { Room } from '../shared/room.js';
 import { decodeCfg, readSnap, writeCmd, quantCmd } from '../shared/proto.js';
-import { m4, mul, trs, camera, rgb } from './gl.js';
-import { buildLevel, doorMesh, floppyParts, weaponMesh, weaponColors, muzzleOf, projMesh, pickupMesh, ringMesh } from './models.js';
+import { m4, mul, trs, camera, rgb, hsl } from './gl.js';
+import { buildLevel, doorMesh, floppyParts, weaponMesh, weaponColors, muzzleOf, projMesh, pickupMesh, ringMesh, unitBox, glyphMesh, zigMesh, modeCol, SPIKES, BOMB_AT } from './models.js';
 import { Fx } from './fx.js';
 
-const M0 = m4(), M1 = m4(), M2 = m4();
+const M0 = m4(), M1 = m4(), M2 = m4(), M3 = m4(), M4 = m4();
 const seqAfter = (a, b) => ((a - b) & 65535) < 32768 && a !== b;   // a newer than b (wrapping u16)
 const TEAM_TINT = [null, [1, 0.35, 0.3], [0.35, 0.6, 1]];
 
@@ -83,7 +83,11 @@ export class Game {
     this.ents = new Map();
     this.proj = new Map();
     this.picks = this.world.picks.map((p) => ({ ...p, on: true }));
-    const me = (this.me = { id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0, alive: false, prot: 0, respawn: 0, assist: this.app.set.assist });
+    this.teth = new Map();           // energy tethers by owner id: {v: victim id, t: age}
+    this.fields = [];                // corruption fields: {x, y, z, r, t}
+    this.hard = cfg.mode === M.PARTY || !!(cfg.mods & MOD.CHAOS);
+    this.ban = null; this.bugT = 0; this.bugK = 0; this.errT = 0; this.selT = 0; this.stabT = 0; this.loadT = 0; this.pullK = 0; this.land = null;
+    const me = (this.me = { id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0, alive: false, prot: 0, respawn: 0, assist: this.app.set.assist, gl: 0, hk: -1, hkS: 0 });
     initWeapons(me);
     this.cmds = []; this.seq = 0; this.acc = 0;
     this.px = this.py = this.pz = 0;       // previous tick position (render interpolation)
@@ -157,6 +161,7 @@ export class Game {
       me.x = m.x; me.y = m.y; me.z = m.z; me.vx = m.vx; me.vy = m.vy; me.vz = m.vz; me.ground = m.ground; me.crouch = m.crouch; me.coy = m.coy; me.tcd = m.tcd;
       me.wi = m.wi; me.cd = m.cd; me.rl = m.rl; me.sw = m.sw; me.fh = m.fh; me.prot = m.prot; me.respawn = m.respawn; me.alive = m.alive;
       me.heat = m.heat; me.hcd = m.hcd; me.ch = m.ch; me.oh = m.oh; me.chm = m.chm;
+      me.sel = m.sel; me.tb = m.tb; me.hk = m.hk; me.hkS = m.hkS; me.gl = m.gl;
       if (m.mag) { me.own = m.own; for (let i = 0; i < MAX_WEAPONS; i++) if (m.mag[i] != null) { me.mag[i] = m.mag[i]; me.res[i] = m.res[i]; } }
       const cmds = this.cmds;
       while (cmds.length && !seqAfter(cmds[0].seq, s.ack)) cmds.shift();
@@ -172,7 +177,9 @@ export class Game {
   /** One tick of the local player. replay=true while re-simulating after a server correction (no effects). */
   sim1(c, replay) {
     const me = this.me, snd = this.app.snd;
-    pmove(this.world, me, c, DT, this.ph);
+    pmove(this.world, me, glitchCmd(me, c, DT, this.hard), DT, this.ph);
+    // being reeled in: the same pull the server applies, so the ride is predicted instead of corrected
+    if (me.hk >= 0 && this.entPos(me.hk, P3)) tug(me, P3[0], P3[1], P3[2], me.hkS);
     if (!replay) {
       if (me.fx & 8) { this.yaw = me.yaw; this.ex = this.ey = this.ez = 0; this.px = me.x; this.py = me.y; this.pz = me.z; }
       if (me.fx & 1) snd.play('jump');
@@ -239,6 +246,52 @@ export class Game {
         if (set.sndVis) this.sndDir.push({ x: pts[0], y: pts[1], z: pts[2], t: 0.7, kind: 1 });
         break;
       }
+      case E.HOOK: {
+        const [, o, v] = e;
+        this.teth.set(o, { v, t: 0 });
+        if (this.entPos(v, P)) { this.heard('hook', [P[0], P[1] + 1, P[2]], 1, 1); fx.burst(P[0], P[1] + 1, P[2], 10, 4, this.glow(o), 0.07, 0.35); }
+        if (o === this.myId) this.banner('hooked', '#b6ff5a');
+        else if (v === this.myId) { this.banner('caught', '#ffb347'); fx.shake = Math.min(1, fx.shake + 0.4); }
+        break;
+      }
+      case E.UNHOOK: {
+        const [, o, v, how] = e, col = this.glow(o);
+        this.teth.delete(o);
+        if (!this.entPos(v, P)) break;
+        const pos = [P[0], P[1] + 1, P[2]];
+        if (!how) { this.heard('snap', pos); fx.burst(pos[0], pos[1], pos[2], 8, 3, [1, 1, 1], 0.05, 0.3); break; }
+        // the catch arrives on the spike: a burst of energy, cartoon stars, a ring on the floor
+        this.heard('impale', pos, how, 3);
+        fx.burst(pos[0], pos[1], pos[2], 26, 7, col, 0.1, 0.5, 0.8);
+        fx.burst(pos[0], pos[1] + 0.6, pos[2], 8, 3, [1, 0.9, 0.3], 0.09, 0.7, 0.3, false, 2);
+        fx.ring(P[0], P[1] + 0.1, P[2], 0.2, 2.4, col, 0.35);
+        if (o === this.myId) { this.stabT = 0.3; fx.shake = Math.min(1, fx.shake + 0.35); if (how === 1) this.banner('combo', '#ffe14a'); }
+        break;
+      }
+      case E.BONK: {
+        if (!this.entPos(e[3], P)) break;
+        this.heard('bonk', [P[0], P[1] + 1, P[2]], 1, 2);
+        fx.burst(P[0], P[1] + 1.9 * this.ph.scale, P[2], 10, 2.5, [1, 0.9, 0.3], 0.1, 0.8, 0.2, false, 1.5);
+        if (e[1] === this.myId) this.banner('double', '#ffe14a');
+        break;
+      }
+      case E.FIELD: {
+        const [, x, y, z, r, d, wi] = e, def = this.defs[wi];
+        this.fields.push({ x, y, z, r, t: d, col: def ? modeCol(def, 1) : [1, 0.3, 0.8] });
+        this.heard('corrupt', [x, y, z], 1, 3);
+        break;
+      }
+      case E.ERR: {
+        const [, x, y, z] = e;
+        this.fields = this.fields.filter((f) => Math.hypot(f.x - x, f.y - y, f.z - z) > 0.5);
+        fx.ring(x, y + 0.1, z, 0.5, 8, VIOLET, 0.7); fx.ring(x, y + 1, z, 0.3, 5, [1, 1, 1], 0.5);
+        fx.burst(x, y + 0.5, z, 60, 12, VIOLET, 0.16, 0.9, 0.5, false, 2, true);
+        this.heard('err404', [x, y, z], 1, 3);
+        this.errT = 1.8;
+        this.say('e404');
+        break;
+      }
+      case E.BUG: this.bugK = e[1]; this.bugS = e[2]; this.bugT = 8; snd.play('bug'); this.say('bug' + e[1]); break;
       case E.VENT: {
         // somebody's weapon overheated: steam and a hiss (our own is handled by prediction)
         if (e[1] === this.myId || !this.entPos(e[1], P)) break;
@@ -259,7 +312,7 @@ export class Game {
         if (v) v.hitT = 0.12;
         fx.burst(x, y, z, 4, 3, fl & 4 ? [0.4, 0.7, 1] : [1, 0.9, 0.5], 0.06, 0.3, 1);
         if (aid === this.myId && vid !== this.myId) {
-          this.hitT = 0.22; this.hitHead = !!(fl & 1); this.hitKill = !!(fl & 2);
+          this.hitT = 0.22; this.hitHead = !!(fl & 1); this.hitKill = !!(fl & 2); this.hitCombo = !!(fl & 8);
           snd.play(fl & 1 ? 'head' : 'hit');
           this.nums.push({ x, y: y + 0.3, z, v: dmg, t: 0.8, head: fl & 1 });
           if (this.nums.length > 12) this.nums.shift();
@@ -293,6 +346,7 @@ export class Game {
         const [, x, y, z, r, wi] = e, def = this.defs[wi], m = def ? def.modes[0] : null;
         fx.explosion(x, y, z, r, def ? weaponColors(def).glow : [1, 0.6, 0.2], m ? m.fx : 5, set.flash);
         this.heard(m && m.ps === 3 ? 'quack' : 'boom', [x, y, z], clamp(r / 4, 0.5, 2), 3);
+        if (m && m.fx === 8) snd.play('data', [x, y, z]);
         if (m && m.ps === 3) snd.play('boom', [x, y, z], 1);
         const d = Math.hypot(x - me.x, y - me.y - 1, z - me.z);
         fx.shake = Math.min(1.2, fx.shake + clamp(1.3 - d / (r * 3), 0, 1));
@@ -303,7 +357,7 @@ export class Game {
         if (!def) break;
         const m = def.modes[mi];
         // sz: visual size (charged shots grow with their charge)
-        this.proj.set(id, { id, o, wi, mi, m, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, col: m.pc && k > 0.995 ? [0.85, 1, 0.9] : weaponColors(def).glow, perfect: m.pc && k > 0.995, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : 1), lx: x, ly: y, lz: z });
+        this.proj.set(id, { id, o, wi, mi, m, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, life: m.life, col: m.pc && k > 0.995 ? [0.85, 1, 0.9] : weaponColors(def).glow, perfect: m.pc && k > 0.995, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : 1), lx: x, ly: y, lz: z });
         if (o !== this.myId) { snd.shot(m, [x, y, z]); if (set.sndVis) this.sndDir.push({ x, y, z, t: 0.7, kind: 1 }); const n = this.ents.get(o); if (n) n.fireT = 0.08; }
         if (m.ps === 3) snd.play('quack', [x, y, z]);
         break;
@@ -354,6 +408,30 @@ export class Game {
       }
     }
   }
+  /** Big one-line announcement in the middle of the screen (HOOKED!, COMBO!, ...). */
+  banner(key, col) { this.ban = { key, col, t: 1.5 }; }
+  /** Glow colour of the weapon a player is holding. */
+  glow(id) { const d = this.defs[id === this.myId ? this.me.wi : (this.ents.get(id) || {}).wi]; return d ? weaponColors(d).glow : [0.6, 1, 0.3]; }
+  /** True inside a corruption field. */
+  inField(x, y, z) { for (const f of this.fields) if (Math.hypot(f.x - x, f.y - y, f.z - z) < f.r) return true; return false; }
+  /** Where a player's weapon ends (cables start here). */
+  gunPos(id, out) {
+    if (id === this.myId) return this.me.alive ? this.muzzle(out) : null;
+    const e = this.ents.get(id);
+    if (!e || !e.vis) return null;
+    out[0] = e.x + Math.cos(e.yaw) * 0.9; out[1] = e.y + 1.25 * this.ph.scale; out[2] = e.z + Math.sin(e.yaw) * 0.9;
+    return out;
+  }
+  /** Energy cable from a to b: a line in eight segments with a travelling wave; `slack` is how loosely it hangs. */
+  cable(a, b, col, slack, t) {
+    let px = a[0], py = a[1], pz = a[2];
+    for (let i = 1; i <= 8; i++) {
+      const k = i / 8, w = Math.sin(k * Math.PI) * slack;
+      const x = a[0] + (b[0] - a[0]) * k + Math.sin(k * 9 + t * 22) * w * 0.5, y = a[1] + (b[1] - a[1]) * k - w + Math.cos(k * 7 + t * 17) * w * 0.4, z = a[2] + (b[2] - a[2]) * k + Math.cos(k * 9 + t * 22) * w * 0.5;
+      this.fx.line(px, py, pz, x, y, z, col, 0.022);
+      px = x; py = y; pz = z;
+    }
+  }
   say(code, a, b) { this.says.push({ code, a, b, t: 3.2 }); if (this.says.length > 3) this.says.shift(); if (code !== 'join') this.app.snd.play('count', null, 1.5); }
 
   /** Robot falls apart into its parts (the comedy death). */
@@ -392,12 +470,15 @@ export class Game {
     const snd = this.app.snd, me = this.me, def = this.defs[me.wi];
     if (mi === -2) { snd.play('overheat'); this.ventT = 1.4; this.fx.shake = Math.min(1, this.fx.shake + 0.25); return; }
     if (mi === -3) { snd.play('cooled'); return; }
-    if (mi < 0) { snd.play(def.heat ? 'recharge' : 'reload', null, def.reload); return; }
+    if (mi === -4) { snd.play('modesw'); this.selT = 0.3; return; }
+    if (mi < 0) { snd.play(def.heat || def.body === 10 ? 'recharge' : 'reload', null, def.reload); return; }
     const m = def.modes[mi], set = this.app.set, fx = this.fx, col = weaponColors(def).glow;
     const ck = m.chg ? 0.5 + 0.5 * k : 1;                   // charged shots hit harder in every sense
     snd.shot(m, null, 0.6 * (m.chg ? 0.7 + 0.5 * k : 1));
     if (m.chg) snd.tone({ w: 0, f0: 90, f1: 35, d: 0.35, v: 0.5 * k });
     if (m.pc && k >= 1) { this.perfT = 1.6; snd.play('perfect'); }
+    if (def.body === 10) { this.loadT = 0.35; if (me.mag[me.wi] > 0) snd.play('load'); }   // the magazine chambers the next spike
+    if (m.flags & F.HOOK) snd.tone({ w: 2, f0: 300, f1: 1200, d: 0.3, v: 0.15 });           // cable paying out
     this.vmKick = Math.min(1.8, this.vmKick + (0.3 + m.rec * 0.12) * ck);
     if (!set.motion) this.kick += m.rec * 0.012 * ck;
     fx.shake = Math.min(1, fx.shake + m.rec * 0.04 * ck);
@@ -462,7 +543,7 @@ export class Game {
     this.wantW = 255;
     // holdW: a weapon to equip as soon as possible (test range); cleared once held or when the player picks another
     if (this.holdW != null) { if (inp.w !== 255 || me.wi === this.holdW) this.holdW = null; else if (me.alive) inp.w = this.holdW; }
-    if (set.autofire && this.cfg.maxAssist > 0 && this.onTarget && me.alive && this.tDist < 70) b |= B.FIRE;
+    if (set.autofire && this.cfg.maxAssist > 0 && this.onTarget && me.alive && this.tDist < 70 && !(b & B.ALT)) b |= B.FIRE;   // a deliberate special beats the automatic trigger
     if (set.autoSprint && inp.f > 100) b |= B.SPRINT;
     const c = quantCmd({ b, f: inp.f, s: inp.s, yaw: this.yaw, pitch: this.pitch, w: inp.w });
     c.seq = this.seq = (this.seq + 1) & 65535;
@@ -505,7 +586,7 @@ export class Game {
   }
 
   update(dt) {
-    const me = this.me, set = this.app.set, fx = this.fx, w = this.world, rt = this.stime - this.delay;
+    const me = this.me, set = this.app.set, fx = this.fx, w = this.world, rt = this.stime - this.delay, snd = this.app.snd, t = performance.now() / 1000, sc = this.ph.scale;
     // other players: interpolate between snapshots, derive animation state
     for (const e of this.ents.values()) {
       const b = e.buf;
@@ -531,6 +612,8 @@ export class Game {
     // projectiles: integrate locally between server events
     for (const p of this.proj.values()) {
       p.age += dt; p.spin += dt * 9;
+      // thrown devices count down on their display, with a beep every half second (faster at the end)
+      if (p.m.ps === 9) { const a = Math.ceil(p.life * (p.life < 0.6 ? 6 : 2)); p.life -= dt; if (Math.ceil(p.life * (p.life < 0.6 ? 6 : 2)) !== a) snd.play('beep', [p.x, p.y, p.z], p.life < 0.6 ? 1.5 : 1); }
       if (p.stuck) continue;
       p.vy -= PH.grav * p.m.grav * dt * (this.mods & MOD.MOON ? 0.32 : 1);
       const sp = Math.hypot(p.vx, p.vy, p.vz), len = sp * dt;
@@ -548,9 +631,52 @@ export class Game {
     this.chargeFx(dt);
     fx.budget = [0.4, 0.75, 1][set.gfx];
     fx.update(dt);
+    // ---- tethers: the cable from the gun to the flying spike, then to the catch (elastic at first, then taut)
+    const A = [0, 0, 0], Bp = [0, 0, 0];
+    this.vict = new Set();
+    for (const p of this.proj.values()) if (p.m.flags & F.HOOK && this.gunPos(p.o, A)) this.cable(A, [p.x, p.y, p.z], p.col, 0.3, t);
+    for (const [o, T] of this.teth) {
+      T.t += dt;
+      this.vict.add(T.v);
+      if (T.t > 6 || !this.entPos(T.v, Bp)) { this.teth.delete(o); continue; }
+      if (T.v === this.myId) this.eye(Bp), Bp[1] -= 0.45; else Bp[1] += sc;
+      if (this.gunPos(o, A)) this.cable(A, Bp, this.glow(o), 0.06 + 0.5 * Math.exp(-T.t * 5), t);
+      if (Math.random() < 0.5) fx.spark(Bp[0], Bp[1], Bp[2], (Math.random() - 0.5) * 2, 1, (Math.random() - 0.5) * 2, this.glow(o), 0.06, 0.3);
+      if ((o === this.myId || T.v === this.myId) && (T.s = (T.s || 0) - dt) <= 0) { T.s = 0.09; snd.play('reel', null, 1 + T.t); }
+    }
+    this.pullK += ((me.tb ? 1 : 0) - this.pullK) * Math.min(1, dt * 12);
+    // ---- corruption fields: drifting pixels, digital trails behind whoever is inside, nonsense blips for the victim
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const f = this.fields[i];
+      if ((f.t -= dt) <= 0) { this.fields.splice(i, 1); continue; }
+      if (Math.random() < 0.7 * fx.budget) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * f.r; fx.spark(f.x + Math.cos(a) * r, f.y + Math.random() * 2.5, f.z + Math.sin(a) * r, 0, 0.8, 0, f.col, 0.07, 0.6, 0, false, true); }
+    }
+    if (this.fields.length) for (const e of this.ents.values()) if (e.vis && e.speed > 1 && Math.random() < 0.4 && this.inField(e.x, e.y + 0.9, e.z)) fx.spark(e.x, e.y + 0.4 + Math.random() * sc, e.z, 0, 0, 0, [1, 0.4, 0.9], 0.09, 0.45, 0, false, true);
+    if (me.gl > 0 && me.alive && (this.glT = (this.glT || 0) - dt) <= 0) { this.glT = 0.35 + Math.random() * 0.5; snd.tone({ w: (Math.random() * 4) | 0, f0: 200 + Math.random() * 1800, f1: 200 + Math.random() * 1800, d: 0.07, v: 0.1 }); }
+    // ---- Critical Bug: pixel rain around the camera for its eight seconds
+    if (this.bugT > 0) { this.bugT -= dt; if (Math.random() < 0.6 * fx.budget) fx.spark(me.x + (Math.random() - 0.5) * 24, me.y + 9, me.z + (Math.random() - 0.5) * 24, 0, -3, 0, HUES[(Math.random() * 3) | 0], 0.1, 1.6, 0.6, false, true); }
+    // ---- aim preview for thrown devices: a dotted arc to the first thing it will touch, and the blast size there
+    const dw = this.defs[me.wi], dm = dw && dw.modes[dw.tog ? me.sel : 0];
+    this.land = null;
+    // touch: the ALT button of a two-protocol device shows which protocol is selected
+    const ab = this.app.input.btn && this.app.input.btn.alt;
+    if (ab) { const al = dw && dw.tog ? '2' + me.sel : (ab.l0 = ab.l0 || ab.textContent); if (ab.textContent !== al) ab.textContent = al; }
+    if (dm && dm.grav && dm.rad && set.traj !== false && me.alive && me.rl <= 0 && this.cam.right) {
+      const E3 = this.eye(A), D = this.aim(Bp), st = this.app.input.isTouch ? 0.09 : 0.05;
+      let x = E3[0] + D[0] * 0.5, y = E3[1] - 0.12 + D[1] * 0.5, z = E3[2] + D[2] * 0.5, vx = D[0] * dm.spd, vy = D[1] * dm.spd, vz = D[2] * dm.spd;
+      for (let i = 0; i < dm.life / st; i++) {
+        vy -= PH.grav * dm.grav * st * (this.mods & MOD.MOON ? 0.32 : 1);
+        const sp = Math.hypot(vx, vy, vz), d = rayWorld(w, x, y, z, vx / sp, vy / sp, vz / sp, sp * st), k = d / sp;
+        if (i & 1) fx.line(x, y, z, x + vx * k, y + vy * k, z + vz * k, modeCol(dw, dw.tog ? me.sel : 0), 0.02);
+        x += vx * k; y += vy * k; z += vz * k;
+        if (hit.s) break;
+      }
+      this.land = [x, y, z, dm.rad];
+    }
     // timers
     const dec = (k) => { if (this[k] > 0) this[k] = Math.max(0, this[k] - dt); };
-    dec('hitT'); dec('killT'); dec('hurtT'); dec('flash');
+    dec('hitT'); dec('killT'); dec('hurtT'); dec('flash'); dec('errT'); dec('selT'); dec('stabT'); dec('loadT');
+    if (this.ban && (this.ban.t -= dt) <= 0) this.ban = null;
     if (this.deadT > 0) this.deadT += dt;
     this.kick *= Math.max(0, 1 - dt * 9); this.vmKick *= Math.max(0, 1 - dt * 11); this.dip *= Math.max(0, 1 - dt * 8);
     this.ex *= Math.max(0, 1 - dt * 12); this.ey *= Math.max(0, 1 - dt * 12); this.ez *= Math.max(0, 1 - dt * 12);
@@ -558,7 +684,7 @@ export class Game {
     if (this.pickMsg && (this.pickMsg.t -= dt) <= 0) this.pickMsg = null;
     this.eyeH += ((me.crouch ? PH.eyeC : PH.eye) - this.eyeH) * Math.min(1, dt * 14);
     this.zoomK += ((me.zoom && me.alive ? 1 : 0) - this.zoomK) * Math.min(1, dt * 14);
-    if (me.wi !== this.lastWi) { this.lastWi = me.wi; this.swT = 0.22; this.app.snd.play('switch'); }
+    if (me.wi !== this.lastWi) { this.lastWi = me.wi; this.swT = 0.22; snd.play('switch'); if (dw && dw.body > 9) snd.play(dw.body > 10 ? 'modesw' : 'load'); }
     if (this.swT > 0) this.swT -= dt;
     const moving = me.ground && me.alive ? Math.hypot(me.vx, me.vz) : 0;
     this.bob += moving * dt * 1.9;
@@ -625,6 +751,43 @@ export class Game {
     if (reloadK > 0) { const kk = reloadK < 0.75 ? 0.12 : 0.12 + (reloadK - 0.75) * 6; r *= kk; g *= kk; b *= kk; if (reloadK > 0.9) add += (reloadK - 0.9) * 6; }   // cells go dark, then flash back on
     out[0] = r; out[1] = g; out[2] = b; out[3] = add;
     return out;
+  }
+
+  /** Light colour of a Data Bomb style device right now: violet during an Error 404, yellow during a Critical Bug. */
+  devCol(def, mi, out) {
+    const c = this.errT > 0 ? VIOLET : this.bugT > 6.5 ? [1, 0.85, 0.2] : modeCol(def, mi);
+    out[0] = c[0]; out[1] = c[1]; out[2] = c[2]; out[3] = 0.15;
+    return out;
+  }
+  /** What every device display says on top of its own number: ERR / BUG while those events run. */
+  devText(own) { return this.errT > 0 ? 'ERR' : this.bugT > 6.5 ? 'BUG' : own; }
+  /**
+   * Draw the seven-segment display of a device whose matrix is M (device units, facing +Z), on both faces,
+   * with the two zigzag "data" lines; `fast` makes the zigzags run quicker (armed, or switching mode).
+   */
+  display(M, txt, col, t, fast) {
+    const R = this.R, n = txt.length, w = n > 2 ? 0.085 : 0.11, pitch = w * 0.78, zig = this.mesh('z' + (((t * (fast ? 14 : 5)) | 0) & 1), () => zigMesh(((t * (fast ? 14 : 5)) | 0) & 1));
+    for (const sd of [1, -1]) {
+      const yaw = sd > 0 ? 0 : Math.PI;
+      for (let i = 0; i < n; i++) { trs(M4, sd * ((i - n / 2) * pitch + 0.012), -0.055, sd * 0.073, yaw, 0, 0, w, 0.11, 1); R.draw(this.mesh('g' + txt[i], () => glyphMesh(txt[i])), mul(M2, M, M4), col); }
+      for (const y of [0.065, -0.1]) { trs(M4, sd * -0.135, y, sd * 0.073, yaw, 0, 0, 0.27, 0.2, 1); R.draw(zig, mul(M2, M, M4), col); }
+    }
+  }
+  /**
+   * The SPIKE-X's spikes in first person (M0 = weapon matrix): the spares in front of the magazine follow the
+   * real ammo count, the next one travels up into the chamber after a shot, and a reload grows them back.
+   */
+  spikes(def, ins) {
+    const me = this.me, R = this.R, sz = def.size, mesh = this.mesh('j' + me.wi + '|0', () => projMesh(8, def, 0));
+    const mag = me.mag[me.wi], rk = me.rl > 0 ? 1 - me.rl / def.reload : 0, ld = this.loadT / 0.35, n = clamp(mag - 1, 0, 3);
+    const put = (x, y, l) => { trs(M2, x * sz, y * sz, 0, 0, 0, 0, l * sz); R.draw(mesh, mul(M3, M0, M2)); };
+    for (let i = 1; i <= 3; i++) {
+      const k = i <= n ? 1 : clamp((rk - 0.3 - i * 0.15) * 8, 0, 1);       // spares pop back one by one during the reload
+      if (k > 0) put(SPIKES[i][0] + 0.09 * Math.max(0, Math.sin((ins * 3 - i * 0.4) * Math.PI)) * (ins > 0 ? 1 : 0), SPIKES[i][1], SPIKES[i][2] * k);
+    }
+    const a = SPIKES[0], b = SPIKES[Math.min(3, n + 1)];
+    if (mag > 0) put(lerp(a[0], b[0], ld * ld) - 0.12 * Math.sin(ins * Math.PI) ** 2, lerp(a[1], b[1], Math.min(1, ld * 1.6)), lerp(a[2], b[2], ld));
+    else if (rk > 0.9) put(a[0], a[1], a[2] * (rk - 0.9) * 10);
   }
 
   partsOf(e) {
@@ -701,7 +864,15 @@ export class Game {
       const sw = Math.sin(e.walk) * Math.min(1, e.speed / 5) * 0.8, airb = e.flags & 2 ? 0 : 0.5;
       const sq = 1 - e.squash * 0.8, crouch = e.flags & 4 ? 0.62 : 1;
       const hip = 0.5 * crouch * sq, bobY = Math.abs(Math.cos(e.walk)) * 0.05 * Math.min(1, e.speed / 5);
-      const base = trs(M1, e.x, e.y, e.z, e.yaw, 0, 0, sc);
+      // Critical Bug "pixel people": everybody is three blocks on a coarse grid for a few seconds
+      if (this.bugT > 0 && this.bugK === 3) {
+        const ub = this.mesh('u' + e.hue, () => unitBox(hsl(e.hue, 0.7, 0.55))), q = (v) => Math.round(v * 3) / 3;
+        for (const [y, sx, sy] of [[0, 0.5, 0.5], [0.5, 0.7, 0.6], [1.1, 0.6, 0.6]]) { trs(M0, q(e.x) - sx * sc / 2, q(e.y) + y * sc, q(e.z) - sx * sc / 2, 0, 0, 0, sx * sc, sy * sc, sx * sc); R.draw(ub, M0, tint); }
+        continue;
+      }
+      // reeled in on a tether: off balance, flailing
+      const drag = this.vict.has(e.id);
+      const base = drag ? trs(M1, e.x, e.y + 0.2, e.z, e.yaw + Math.sin(t * 23) * 0.35, 0.45, Math.sin(t * 17) * 0.3, sc) : trs(M1, e.x, e.y, e.z, e.yaw, 0, 0, sc);
       const part = (mesh, x, y, z, p, r, s, sy) => { trs(M2, x, y, z, 0, p, r || 0, s || 1, sy || s || 1, s || 1); R.draw(mesh, mul(M0, base, M2), tint); };
       part(P.body, 0, hip + bobY, 0, -0.08 * Math.min(1, e.speed / 6), 0, 1, sq * crouch + (1 - crouch) * 0.3);
       part(P.leg, 0, hip, 0.12, sw + airb, 0, 1, crouch);
@@ -709,7 +880,7 @@ export class Game {
       const sh = hip + bobY + 0.47 * sq * crouch;
       const ap = Math.PI / 2 + e.pitch + (e.fireT > 0 ? 0.2 : 0);
       part(P.arm, 0.02, sh, 0.3, ap);
-      part(P.arm, 0.02, sh, -0.3, e.flags & 32 ? 1.2 + Math.sin(t * 20) * 0.2 : -sw * 0.9 + 0.2);
+      part(P.arm, 0.02, sh, -0.3, drag ? 2.4 + Math.sin(t * 30) : e.flags & 32 ? 1.2 + Math.sin(t * 20) * 0.2 : -sw * 0.9 + 0.2);
       const hy = sh + 0.06;
       part(P.head, 0, hy, 0, clamp(e.pitch * 0.6, -0.7, 0.7), Math.sin(e.walk * 0.5) * 0.06, big);
       part(P.hat, 0, hy, 0, clamp(e.pitch * 0.6, -0.7, 0.7), Math.sin(e.walk * 0.5) * 0.06, big);
@@ -718,7 +889,10 @@ export class Game {
         trs(M2, hx, hyy, 0.3, 0, e.pitch + (e.fireT > 0 ? 0.25 : 0), 0, 1.25);
         const cells = this.wmesh(e.wi, 1, 2);
         R.draw(this.wmesh(e.wi, 1, cells ? 1 : 0), mul(M0, base, M2), tint);
-        if (cells) R.draw(cells, M0, this.cellTint(e.flags & 128 ? 100 : 0, e.flags & 64 ? 0.8 : 0, e.flags & 128, e.flags & 32 ? 0.4 : 0, t, CELL));
+        const wd = this.defs[e.wi];
+        if (cells) R.draw(cells, M0, wd.body > 10 ? this.devCol(wd, 0, CELL) : this.cellTint(e.flags & 128 ? 100 : 0, e.flags & 64 ? 0.8 : 0, e.flags & 128, e.flags & 32 ? 0.4 : 0, t, CELL));
+        // the spike at the muzzle is missing while it is out on the cable
+        if (wd.body === 10 && !this.teth.has(e.id)) { trs(M4, SPIKES[0][0] * wd.size, SPIKES[0][1] * wd.size, 0, 0, 0, 0, SPIKES[0][2] * wd.size); R.draw(this.mesh('j' + e.wi + '|0', () => projMesh(8, wd, 0)), mul(M3, M0, M4), tint); }
         if (cells && dist < 30) { const zap = this.wmesh(e.wi, 0, 3 + (((t * 12) | 0) + e.id) % 3); if (zap) R.draw(zap, M0, e.flags & 64 ? ZAPHOT : null); }
       }
       if (set.gfx > 0 && dist < 45 && shadows < 24) {
@@ -728,7 +902,14 @@ export class Game {
     }
     // projectiles
     for (const p of this.proj.values()) {
-      const m = this.mesh('j' + p.wi + '|' + p.mi, () => projMesh(p.m.ps, this.defs[p.wi]));
+      const m = this.mesh('j' + p.wi + '|' + p.mi, () => projMesh(p.m.ps, this.defs[p.wi], p.mi));
+      if (p.m.ps === 9) {
+        // thrown device: turns its display to the viewer and shows the tenths of a second left
+        trs(M1, p.x, p.y, p.z, Math.atan2(p.x - E3[0], E3[2] - p.z), 0, Math.sin(p.age * 9) * 0.25, p.sz * 2);
+        R.draw(m, M1);
+        this.display(M1, this.devText(String(Math.max(0, Math.ceil(p.life * 10))).padStart(2, '0')), this.devCol(this.defs[p.wi], p.mi, CELL), t, 1);
+        continue;
+      }
       const sp = Math.hypot(p.vx, p.vz), s = p.m.psz;
       const duck = p.m.ps === 3, tumble = p.m.ps === 2 || p.m.ps === 5 || p.m.ps === 7 || p.m.ps === 0;
       trs(M0, p.x, p.y + (duck ? Math.abs(Math.sin(p.age * 12)) * 0.08 : 0), p.z, p.stuck ? p.id : Math.atan2(p.vz, p.vx), tumble ? p.spin : duck ? Math.sin(p.age * 14) * 0.25 : Math.atan2(p.vy, sp), p.m.ps === 1 ? p.spin : 0, p.sz * (p.m.chg ? 1 + 0.12 * Math.sin(p.age * 30) : 1));
@@ -751,6 +932,25 @@ export class Game {
       const h = w.hills[this.hill % w.hills.length], r = Math.min(h.x1 - h.x0, h.z1 - h.z0) / 2;
       const own = this.hillOwner, c = own === 255 ? [1, 1, 1, 0] : own === 254 ? [1, 0.8, 0.2, 0] : own === this.myId ? [0.3, 1, 0.5, 0] : [1, 0.35, 0.3, 0];
       for (let i = 0; i < 3; i++) { trs(M0, h.cx, h.cy + 0.06 + i * 0.5 + (t * 0.5 + i * 0.33) % 0.5, h.cz, t * 0.3, 0, 0, r * 1.35); R.draw(ring, M0, c, 0.7 - i * 0.2); }
+    }
+    for (const g of fx.rings) { const k = 1 - g.life / g.max; trs(M0, g.x, g.y, g.z, 0, 0, 0, lerp(g.r0, g.r1, k)); R.draw(ring, M0, [g.col[0], g.col[1], g.col[2], 0], 1 - k); }
+    if (this.land) { trs(M0, this.land[0], this.land[1] + 0.05, this.land[2], t, 0, 0, this.land[3]); R.draw(ring, M0, [1, 1, 1, 0], 0.3); }
+    // corruption fields: the edge of the zone, fake pickups that flicker, small holograms of whoever is around
+    this.fields.forEach((f, i) => {
+      const c = [f.col[0], f.col[1], f.col[2], 0], fade = Math.min(1, f.t);
+      for (let j = 0; j < 2; j++) { trs(M0, f.x, f.y + 0.06 + j * 1.2, f.z, t * (j ? -0.7 : 0.7), 0, 0, f.r * (1 + 0.03 * Math.sin(t * 5 + j))); R.draw(ring, M0, c, 0.6 * fade); }
+      for (let j = 0; j < 4; j++) {
+        const a = i * 2.4 + j * 1.9 + f.x, x = f.x + Math.cos(a) * f.r * 0.55, z = f.z + Math.sin(a) * f.r * 0.55;
+        if (((t * 6 + j * 3) | 0) % 5 === 0 && !set.motion) continue;
+        if (j < 2) { trs(M0, x, f.y + 0.7 + Math.sin(t * 2 + j) * 0.1, z, t * 2, 0, 0, 1); R.draw(this.mesh('k' + j * 2, () => pickupMesh(j * 2)), M0, c, 0.5 * fade); }
+        else for (const e of this.ents.values()) { if (!e.vis) continue; const P = this.partsOf(e); trs(M0, x, f.y + 0.3, z, -t * 1.5, 0, 0, 0.55); R.draw(P.body, M0, c, 0.5 * fade); R.draw(P.head, M0, c, 0.5 * fade); break; }
+      }
+    });
+    // Critical Bug "holo ducks": a flock of translucent ducks bobbing over the arena (same places for everyone)
+    if (this.bugT > 0 && this.bugK === 2) for (let j = 0; j < 9; j++) {
+      const a = this.bugS + j * 2.3, s = w.spawns[0] || { x: 0, y: 0, z: 0 };
+      trs(M0, s.x + Math.cos(a) * (4 + j * 1.6), s.y + 1.6 + Math.sin(t * 2 + j) * 0.5 + j * 0.2, s.z + Math.sin(a) * (4 + j * 1.6), t + j, 0, 0, 1.4);
+      R.draw(this.mesh('duck', () => projMesh(3, this.defs[0])), M0, [0.5, 1, 1, 0], 0.55 * Math.min(1, this.bugT));
     }
     R.cull(true); R.blend(0);
     R.solid(cam.vp);
@@ -778,13 +978,23 @@ export class Game {
       const ck = this.chK || 0, vib = ck * 0.004, idle = motion ? Math.sin(t * 1.3) * 0.004 : 0;
       const hot = me.oh ? 1 : 0, vt = this.ventK = (this.ventK || 0) + (hot - (this.ventK || 0)) * Math.min(1, dt * 8);
       const ins = this.inspectT > 0 ? Math.sin(Math.min(1, (2.4 - this.inspectT) / 2.4) * Math.PI) : 0;
-      const jx = (Math.random() - 0.5) * vib, jy = (Math.random() - 0.5) * vib;
+      // SPIKE-X: braced and shaking while the cable reels in, then a stab forward as the catch arrives
+      const pk = this.pullK, stab = Math.sin(this.stabT / 0.3 * Math.PI) * 0.16 - pk * 0.05;
+      const jx = (Math.random() - 0.5) * (vib + pk * 0.006), jy = (Math.random() - 0.5) * (vib + pk * 0.006);
+      const gw = me.gl > 0 ? 1 + 0.07 * Math.sin(t * 9) : 1;   // corrupted: the weapon wobbles and changes colour
       const cells = this.wmesh(me.wi, 0, 2);
       const cant = def.body === 9 ? 1 : 0;                  // the crossbow is held canted, so its arc faces the player
-      trs(M0, x + Rv[0] * jx + U[0] * (jy + idle) - A[0] * ck * 0.03, y + Rv[1] * jx + U[1] * (jy + idle + ins * 0.05) - A[1] * ck * 0.03, z + Rv[2] * jx + U[2] * (jy + idle) - A[2] * ck * 0.03,
-        yaw - 0.06 + ins * 1.1 - cant * 0.2, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9 - cant * 0.55, s);
-      R.draw(this.wmesh(me.wi, 0, cells ? 1 : 0), M0, me.prot > 0 ? [1, 1, 1, 0.15] : me.oh ? [1.25, 0.9, 0.9, 0.04] : null);
-      if (cells) R.draw(cells, M0, this.cellTint(me.heat, ck, me.oh, me.rl > 0 ? 1 - me.rl / def.reload : 0, t, CELL));
+      trs(M0, x + Rv[0] * jx + U[0] * (jy + idle) - A[0] * (ck * 0.03 - stab), y + Rv[1] * jx + U[1] * (jy + idle + ins * 0.05) - A[1] * (ck * 0.03 - stab), z + Rv[2] * jx + U[2] * (jy + idle) - A[2] * (ck * 0.03 - stab),
+        yaw - 0.06 + ins * 1.1 - cant * 0.2, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9 - cant * 0.55 + pk * 0.05, s * gw, s / gw, s);
+      R.draw(this.wmesh(me.wi, 0, cells ? 1 : 0), M0, me.prot > 0 ? [1, 1, 1, 0.15] : me.gl > 0 ? [1 + Math.sin(t * 7), 1 + Math.sin(t * 7 + 2), 1 + Math.sin(t * 7 + 4), 0.05] : me.oh ? [1.25, 0.9, 0.9, 0.04] : null);
+      if (cells) R.draw(cells, M0, def.body > 10 ? this.devCol(def, me.sel, CELL) : this.cellTint(me.heat, ck, me.oh, me.rl > 0 ? 1 - me.rl / def.reload : 0, t, CELL));
+      if (def.body === 10) this.spikes(def, this.inspectT > 0 ? 1 - this.inspectT / 2.4 : 0);
+      if (def.body > 10) {
+        // the display: the selected protocol, scrambled for a moment when it changes
+        trs(M4, BOMB_AT[0] * def.size, BOMB_AT[1] * def.size, 0, Math.PI / 2, 0, 0, def.size);
+        mul(M3, M0, M4);
+        this.display(M3, this.devText(this.selT > 0 ? '' + ((t * 40) % 10 | 0) + ((t * 57) % 10 | 0) : '2' + me.sel), this.devCol(def, me.sel, CELL), t, this.selT > 0);
+      }
       // animated electricity (weapons that have lightning shapes): one arc at rest, more and brighter while charging
       if (cells && me.rl <= 0) {
         const f = (t * 14) | 0, zap = this.wmesh(me.wi, 0, 3 + f % 3);
@@ -805,6 +1015,7 @@ export class Game {
   }
 }
 const NOOP = () => {};
+const P3 = [0, 0, 0], WHITE = [1, 1, 1], VIOLET = [0.7, 0.35, 1], HUES = [[0.3, 0.95, 1], [1, 0.3, 0.8], [1, 0.85, 0.2]];
 const CELL = [1, 1, 1, 0];
 const ZAPHOT = [1, 1, 1, 0.5];
 const HITTINT = [1, 1, 1, 0.55];

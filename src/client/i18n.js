@@ -67,6 +67,10 @@ const STR = {
   surv_end: ['You held out until wave', 'Hai resistito fino all\'ondata'], paused: ['Paused', 'In pausa'], resume: ['Resume', 'Riprendi'], quit: ['Quit to menu', 'Torna al menu'],
   pk0: ['+Health', '+Salute'], pk1: ['MEGA health!', 'MEGA salute!'], pk2: ['+Armour', '+Armatura'], pk3: ['+Ammo', '+Munizioni'],
   say1: ['Wave %a!', 'Ondata %a!'], say2: ['Wave cleared! +1 life', 'Ondata superata! +1 vita'], say3: ['New rules!', 'Nuove regole!'], say4: ['The hill moved!', 'La collina si è spostata!'], say5: ['%n: level %b', '%n: livello %b'],
+  hooked: ['HOOKED!', 'AGGANCIATO!'], caught: ['Caught! You are being reeled in', 'Preso! Ti stanno trascinando'], combo: ['COMBO!', 'COMBO!'], double: ['DOUBLE TROUBLE! +1', 'DOUBLE TROUBLE! +1'], reeling: ['Reeling in…', 'Recupero del cavo…'],
+  proto0: ['Data Explosion', 'Esplosione dati'], proto1: ['Reality Corruption', 'Corruzione della realtà'], glitched: ['Reality corrupted', 'Realtà corrotta'], swapped: ['Reality corrupted: controls swapped', 'Realtà corrotta: comandi invertiti'],
+  saye404: ['ERROR 404: REALITY NOT FOUND', 'ERROR 404: REALITY NOT FOUND'], saybug0: ['CRITICAL BUG: moon gravity', 'CRITICAL BUG: gravità lunare'], saybug1: ['CRITICAL BUG: giant heads', 'CRITICAL BUG: teste giganti'], saybug2: ['CRITICAL BUG: holo ducks', 'CRITICAL BUG: paperelle olografiche'], saybug3: ['CRITICAL BUG: pixel people', 'CRITICAL BUG: tutti a pixel'],
+  traj: ['Show where thrown devices will land', 'Mostra dove cadono i dispositivi lanciati'],
   say6: ['GO!', 'VIA!'], say7: ['One minute left', 'Manca un minuto'], sayjoin: ['%a joined', '%a è entrato'], getready: ['Get ready', 'Preparati'],
   m_head: ['Headshot!', 'In testa!'], m_double: ['Double!', 'Doppietta!'], m_multi: ['Multi!', 'Multi!'], m_s3: ['On a roll', 'Scatenato'], m_s5: ['Unstoppable', 'Inarrestabile'], m_s8: ['Floppy Legend', 'Leggenda Floppy'],
   m_first: ['First!', 'Primo colpo!'], m_revenge: ['Payback', 'Vendetta'], m_air: ['Air mail', 'Posta aerea'], m_long: ['Long shot', 'Tiro lungo'], m_duck: ['Quack attack', 'Attacco quack'],
@@ -96,15 +100,18 @@ const STR = {
   w_self: ['Kickback on you', 'Contraccolpo su di te'], w_life: ['Lifetime', 'Durata'], w_cost: ['Ammo per shot', 'Munizioni per colpo'], w_auto: ['Hold to keep firing', 'Tieni premuto per sparare'],
   w_psz: ['Shot size', 'Dimensione colpo'], w_ps: ['Shot look', 'Aspetto colpo'], w_rec: ['Recoil', 'Rinculo'], w_fx: ['Sparkles', 'Particelle'], w_head: ['Headshot bonus', 'Bonus in testa'],
   w_f1: ['Follows enemies', 'Insegue i nemici'], w_f2: ['Sticks to walls', 'Si attacca ai muri'], w_f4: ['Pulls enemies in', 'Attira i nemici'], w_f8: ['Explodes when someone is near', 'Esplode se qualcuno è vicino'], w_f16: ['Keeps bouncing until time runs out', 'Rimbalza finché non scade il tempo'],
+  w_f32: ['Hook: sticks to the enemy on an energy tether', 'Arpione: si aggancia al nemico con un cavo di energia'], w_f64: ['Reality corruption: leaves a glitch field', 'Corruzione della realtà: lascia un campo glitch'], w_f128: ['Combo reaction: Error 404 inside a glitch field', 'Reazione combo: Error 404 dentro un campo glitch'],
+  w_pull: ['Target pull (speed)', 'Trascinamento (velocità)'], w_combo: ['Contact combo (damage on arrival)', "Combo a contatto (danno all'arrivo)"], w_ck: ['Collision knockback', 'Spinta da collisione'], w_al: ['Automatic spike reload (0 = off, 1 = on)', 'Ricarica automatica della spike (0 = no, 1 = sì)'],
+  w_dur: ['Tether / field time', 'Durata cavo / campo'], w_bug: ['Random party event (% chance)', 'Evento party casuale (% probabilità)'], w_tog: ['Dynamic display: alt switches mode', 'Display dinamico: il secondario cambia modalità'],
   w_sound: ['Sound', 'Suono'], w_sw: ['Tone', 'Timbro'], w_sf0: ['Start pitch', 'Tono iniziale'], w_sf1: ['End pitch', 'Tono finale'], w_sd: ['Length', 'Durata'], w_sn: ['Noise', 'Rumore'], w_hear: ['Listen', 'Ascolta'],
   w_chain: ['Lightning jumps to more enemies', 'Il fulmine salta su altri nemici'], w_pc: ['Perfect charge bonus (0 = off, 1 = on)', 'Bonus carica perfetta (0 = no, 1 = sì)'],
   w_chg: ['Charge time (hold, then release)', 'Tempo di carica (tieni premuto, poi rilascia)'], w_heat: ['Heat per shot (0 = never overheats)', 'Calore per colpo (0 = non si surriscalda)'], w_cool: ['Cooling speed', 'Velocità di raffreddamento'],
   w_random: ['Random Weapon', 'Arma Casuale'], w_range: ['Test range', 'Poligono di prova'], w_mine: ['My weapons', 'Le mie armi'], w_hue: ['Colour', 'Colore'], w_base: ['Start from', 'Parti da'],
-  ps0: ['Ball', 'Palla'], ps1: ['Rocket', 'Razzo'], ps2: ['Grenade', 'Granata'], ps3: ['Duck', 'Anatra'], ps4: ['Plasma', 'Plasma'], ps5: ['Disc', 'Disco'], ps6: ['Vortex', 'Vortice'], ps7: ['Star', 'Stella'],
+  ps0: ['Ball', 'Palla'], ps1: ['Rocket', 'Razzo'], ps2: ['Grenade', 'Granata'], ps3: ['Duck', 'Anatra'], ps4: ['Plasma', 'Plasma'], ps5: ['Disc', 'Disco'], ps6: ['Vortex', 'Vortice'], ps7: ['Star', 'Stella'], ps8: ['Spike', 'Spike'], ps9: ['Device', 'Dispositivo'],
   // weapon editor (we_*): part names, shapes, effect and tone presets, recipes, readout
   we_part0: ['Scope', 'Mirino'], we_part1: ['Stock', 'Calcio'], we_part2: ['Magazine', 'Caricatore'], we_part3: ['Drum', 'Tamburo'], we_part4: ['Fins', 'Alette'], we_part5: ['Tanks', 'Bombole'],
   we_part6: ['Muzzle ring', 'Anello di volata'], we_part7: ['Antenna', 'Antenna'], we_part8: ['Coils', 'Bobine'], we_part9: ['Stripe', 'Striscia'], we_part10: ['Spike', 'Punta'], we_part11: ['Duck mascot', 'Paperella'],
-  we_body8: ['Redline', 'Redline'], we_body9: ['Arc crossbow', 'Balestra ad arco'], we_body0: ['Pistol', 'Pistola'], we_body1: ['Rifle', 'Fucile'], we_body2: ['Compact', 'Compatta'], we_body3: ['Double barrel', 'Doppia canna'], we_body4: ['Long barrel', 'Canna lunga'], we_body5: ['Tube', 'Tubo'], we_body6: ['Blob', 'Bolla'], we_body7: ['Horn', 'Tromba'],
+  we_body10: ['Harpoon gun', 'Lancia-arpioni'], we_body11: ['Data device', 'Dispositivo dati'], we_fx8: ['Digital explosion', 'Esplosione digitale'], we_body8: ['Redline', 'Redline'], we_body9: ['Arc crossbow', 'Balestra ad arco'], we_body0: ['Pistol', 'Pistola'], we_body1: ['Rifle', 'Fucile'], we_body2: ['Compact', 'Compatta'], we_body3: ['Double barrel', 'Doppia canna'], we_body4: ['Long barrel', 'Canna lunga'], we_body5: ['Tube', 'Tubo'], we_body6: ['Blob', 'Bolla'], we_body7: ['Horn', 'Tromba'],
   we_fx0: ['Sparks', 'Scintille'], we_fx1: ['Confetti', 'Coriandoli'], we_fx2: ['Flash', 'Lampo'], we_fx3: ['Smoke', 'Fumo'], we_fx4: ['Colour burst', 'Scoppio colorato'], we_fx5: ['Embers', 'Braci'], we_fx6: ['Shock', 'Scossa'], we_fx7: ['Void', 'Vuoto'],
   we_sw0: ['Smooth', 'Morbido'], we_sw1: ['Beep', 'Bip'], we_sw2: ['Buzz', 'Ronzio'], we_sw3: ['Flute', 'Flauto'], we_sw4: ['Bang', 'Botto'],
   we_rec0: ['Rocket shotgun', 'Fucile a razzetti'], we_rec1: ['Bouncy pistol', 'Pistola rimbalzina'], we_rec2: ['Backflip cannon', 'Cannone a rinculo'], we_rec3: ['Enemy magnet', 'Calamita nemici'], we_rec4: ['Duck machine gun', 'Mitraglia-anatre'], we_rec5: ['Slow giant rifle', 'Fucile lumaca'],
@@ -132,7 +139,7 @@ const KEY = 'floppyfrag1';
 const DEF = {
   name: '', lang: '', preset: -1, hue: -1, tut: false,
   sens: 1, invertY: false, fov: 95, assist: 1, autofire: false, autoSprint: false, autoSwitch: false,
-  shake: 1, flash: true, motion: false, colorblind: 0, uiScale: 1, sndVis: false,
+  shake: 1, flash: true, motion: false, colorblind: 0, uiScale: 1, sndVis: false, traj: true,
   cross: { shape: 0, size: 1, col: '#ffffff' },
   vol: { master: 0.8, sfx: 0.9, music: 0.45 },
   gfx: 1, dynRes: true, power: false, diag: false,
@@ -142,8 +149,8 @@ const DEF = {
 /** The three play styles. Applied on first run and from Settings. */
 export const PRESETS = [
   { assist: 2, autofire: true, autoSprint: true, autoSwitch: true, sndVis: true, skill: 0, adaptive: true },
-  { assist: 1, autofire: false, autoSprint: false, autoSwitch: false, sndVis: false, skill: 2, adaptive: true },
-  { assist: 0, autofire: false, autoSprint: false, autoSwitch: false, sndVis: false, skill: 3, adaptive: false },
+  { assist: 1, autofire: false, autoSprint: false, autoSwitch: false, sndVis: false, traj: true, skill: 2, adaptive: true },
+  { assist: 0, autofire: false, autoSprint: false, autoSwitch: false, sndVis: false, traj: true, skill: 3, adaptive: false },
 ];
 export function loadSettings() {
   let s = {};

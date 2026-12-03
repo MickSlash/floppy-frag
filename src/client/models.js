@@ -124,8 +124,11 @@ export function weaponColors(def) {
   return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : def.body === 9 ? 25 : 0)) % 360, 0.95, 0.65) };
 }
 
+/** Light colour of a two-protocol device for mode 0 / 1 (the second sits 135 degrees round the colour wheel). */
+export const modeCol = (def, mi) => hsl((def.hue + (mi ? 135 : 0)) % 360, 0.95, 0.62);
+
 /** Length from grip to muzzle for each body shape (before size scaling). */
-const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16];
+const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16, 1.12, 0.42];
 export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 
 /**
@@ -135,6 +138,7 @@ export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 export function weaponMesh(def, lod = 0, part = 0) {
   if (def.body === 8) return part > 2 ? null : redline(def, lod, part);
   if (def.body === 9) return arcx(def, lod, part);
+  if (def.body > 9) return part > 2 ? null : (def.body > 10 ? bombGun : spikex)(def, lod, part);
   if (part >= 2) return null;
   const { main, acc, glow } = weaponColors(def), m = new MB(), s = m4();
   trs(s, 0, 0, 0, 0, 0, 0, def.size);
@@ -317,8 +321,104 @@ function arcx(def, lod, part) {
   return m.data();
 }
 
+/** One spike, 1 long, pointing along +X: glowing shaft, flat triangular head. The gun's spikes and its shots share it. */
+function spike(m, main, glow) {
+  m.box(-0.5, -0.035, -0.035, 0.7, 0.07, 0.07, glow, 1);
+  m.box(-0.5, -0.06, -0.06, 0.12, 0.12, 0.12, DARK);
+  prism(m, [[0.14, -0.2], [0.5, 0], [0.14, 0.2]], -0.035, 0.035, main, 0.35);
+}
+/**
+ * Where the SPIKE-X carries its spikes, in model units: [x, y, length]. 0 = the chambered spike at the muzzle,
+ * 1-3 = the spares in front of the magazine. They are drawn as separate meshes so they can move.
+ */
+export const SPIKES = [[0.9, 0.19, 0.44], [0.69, 0.03, 0.27], [0.69, -0.06, 0.27], [0.69, -0.15, 0.27]];
+
+/**
+ * SPIKE-X retractable harpoon gun (weapon body 10), after the author's concept drawing: triangular stock,
+ * slanted grip, rectangular body with two sights and a long energy slot, the big magazine underneath with
+ * three vertical energy grooves, the main spike at the muzzle and three spare spikes in front of the magazine.
+ *   part 0: everything (spikes included)   1: hull   2: energy parts (slot + grooves)
+ *   The spare spikes are part of the lod 1 hull; in first person every spike is drawn separately.
+ */
+function spikex(def, lod, part) {
+  const c = weaponColors(def), LIME = c.main, GL = c.glow, YEL = [0.95, 0.85, 0.2], m = new MB(), s = m4();
+  trs(s, 0, 0, 0, 0, 0, 0, def.size);
+  m.at(s);
+  const B = (x0, y0, x1, y1, z, col, e) => m.box(x0, y0, -z, x1 - x0, y1 - y0, z * 2, col, e);
+  if (part !== 2) {
+    prism(m, [[-0.46, -0.1], [-0.41, -0.13], [-0.08, 0.09], [-0.08, 0.24], [-0.46, 0.24]], -0.036, 0.036, WHITE);          // triangular stock
+    prism(m, [[-0.46, -0.1], [-0.41, -0.13], [-0.08, 0.09], [-0.12, 0.125]], -0.04, 0.04, LIME);                          // its green edge
+    prism(m, [[-0.11, 0.1], [-0.045, 0.1], [0.015, 0.26], [-0.05, 0.26]], -0.047, 0.047, LIME);                           // slanted band
+    prism(m, [[-0.1, -0.11], [-0.02, -0.13], [0.06, 0.1], [-0.03, 0.1]], -0.03, 0.03, DARK);                              // slanted grip
+    B(-0.05, 0.1, 0.66, 0.26, 0.045, WHITE);                                                                              // body
+    B(0.66, 0.13, 0.72, 0.24, 0.036, DARK);                                                                               // muzzle block
+    for (const x of [0.02, 0.54]) { B(x, 0.26, x + 0.05, 0.29, 0.02, DARK); B(x + 0.012, 0.29, x + 0.038, 0.345, 0.013, GREY); }   // two sights
+    prism(m, [[0.2, -0.22], [0.55, -0.22], [0.6, 0.1], [0.25, 0.1]], -0.052, 0.052, DARK);                                // magazine
+    if (!lod) {
+      prism(m, [[-0.045, 0.1], [-0.02, 0.1], [0.04, 0.26], [0.015, 0.26]], -0.0475, 0.0475, YEL);
+      B(0.1, 0.26, 0.5, 0.275, 0.04, [0.8, 0.8, 0.78]); B(0.17, 0.15, 0.6, 0.215, 0.0465, DARK);                          // top plate, slot frame
+      B(0.19, -0.245, 0.56, -0.22, 0.054, LIME);                                                                          // magazine rim
+      for (const k of [1, -1]) { m.cyl(-0.34, 0.1, k * 0.037, 0.05, 0.05, 0.006, 8, DARK, 0, 'z'); m.cyl(-0.34, 0.1, k * 0.04, 0.03, 0.03, 0.006, 6, WHITE, 0, 'z'); }   // emblem
+    }
+  }
+  if (part !== 1) {
+    B(0.2, 0.165, 0.5, 0.2, 0.048, GL, 1);                                                                                // long energy slot
+    for (let i = 0; i < 3; i++) prism(m, [[0.29 + i * 0.085, -0.19], [0.325 + i * 0.085, -0.19], [0.36 + i * 0.085, 0.06], [0.325 + i * 0.085, 0.06]], -0.0535, 0.0535, GL, 1);   // grooves
+  }
+  if (part !== 2 && (lod || !part)) SPIKES.forEach(([x, y, l], i) => { if (i || !part) { trs(s, x * def.size, y * def.size, 0, 0, 0, 0, l * def.size); spike(m, LIME, GL); } });
+  return m.data();
+}
+
+/** Seven-segment patterns (bit 0 = top, then clockwise, bit 6 = middle) for the Data Bomb display. */
+const SEG = { 0: 63, 1: 6, 2: 91, 3: 79, 4: 102, 5: 109, 6: 125, 7: 7, 8: 127, 9: 111, E: 121, R: 80, B: 124, U: 62, G: 61 };
+/** One display character, 0.6 wide and 1 tall, in the X-Y plane; white, so the draw call can tint it. */
+export function glyphMesh(ch) {
+  const m = new MB(), k = SEG[ch] || 0, w = 0.1;
+  [[0.05, 0.9, 0.5, w], [0.5, 0.5, w, 0.45], [0.5, 0.05, w, 0.45], [0.05, 0, 0.5, w], [0, 0.05, w, 0.45], [0, 0.5, w, 0.45], [0.05, 0.45, 0.5, w]]
+    .forEach(([x, y, sx, sy], i) => { if (k >> i & 1) m.box(x, y, 0, sx, sy, 0.02, [1, 1, 1], 1); });
+  return m.data();
+}
+/** A zigzag line 1 wide (the display's "data" lines); phase 0/1 are mirror images, swapping them animates it. */
+export function zigMesh(phase) {
+  const m = new MB();
+  for (let i = 0; i < 6; i++) { const a = (i + phase) % 2 ? 0.12 : 0, b = 0.12 - a, x = i / 6; prism(m, [[x, a], [x + 1 / 6, b], [x + 1 / 6, b + 0.07], [x, a + 0.07]], 0, 0.02, [1, 1, 1], 1); }
+  return m.data();
+}
+/**
+ * The Data Bomb (weapon body 11 and projectile look 9), after the author's two drawings: compact rectangular
+ * device with a reinforced frame, chamfered corners, a big display, side lights, a small handle on top and
+ * yellow inserts. Built facing +Z, 0.46 wide; `lit` is the colour of the lights (null = hull only).
+ *   part 0: everything   1: hull   2: lights (white, tinted per protocol when drawn)
+ */
+function bomb(m, part, lit) {
+  const FR = [0.3, 0.32, 0.44], BZ = [0.62, 0.64, 0.74], YEL = [0.98, 0.78, 0.15], L = lit || [1, 1, 1];
+  const oct = (w, h, c) => [[-w + c, -h], [w - c, -h], [w, -h + c], [w, h - c], [w - c, h], [-w + c, h], [-w, h - c], [-w, -h + c]];
+  const B = (x0, y0, x1, y1, z, col, e) => m.box(x0, y0, -z, x1 - x0, y1 - y0, z * 2, col, e);
+  if (part !== 2) {
+    prism(m, oct(0.23, 0.18, 0.05), -0.06, 0.06, FR);                                 // reinforced frame
+    prism(m, oct(0.19, 0.14, 0.03), -0.068, 0.068, BZ);                               // bezel
+    B(-0.155, -0.105, 0.155, 0.105, 0.072, [0.04, 0.05, 0.09]);                       // display glass
+    B(-0.11, 0.18, -0.08, 0.26, 0.022, FR); B(0.08, 0.18, 0.11, 0.26, 0.022, FR); B(-0.11, 0.25, 0.11, 0.28, 0.026, BZ);   // handle
+    B(-0.2, 0.15, -0.12, 0.185, 0.064, YEL); B(0.09, -0.185, 0.2, -0.15, 0.064, YEL);                                     // yellow inserts
+    for (let i = 0; i < 4; i++) B(-0.11 + i * 0.045, -0.2, -0.08 + i * 0.045, -0.17, 0.05, BZ);                           // teeth
+  }
+  if (part !== 1) {
+    for (const k of [1, -1]) B(k * 0.205 - 0.012, -0.09, k * 0.205 + 0.012, 0.09, 0.066, L, 1);    // side lights
+    B(-0.06, 0.18, 0.06, 0.2, 0.03, L, 1);                                                          // light under the handle
+  }
+}
+/** The Data Bomb as a held weapon: the display faces the player (and, on the back, everybody else). */
+export const BOMB_AT = [0.3, 0.06];
+function bombGun(def, lod, part) {
+  const m = new MB(), s = m4();
+  trs(s, BOMB_AT[0] * def.size, BOMB_AT[1] * def.size, 0, Math.PI / 2, 0, 0, def.size);
+  m.at(s);
+  bomb(m, part, part ? null : weaponColors(def).glow);
+  return m.data();
+}
+
 /** Projectile looks (unit size, +X forward); colour comes from the weapon. */
-export function projMesh(ps, def) {
+export function projMesh(ps, def, mi) {
   const { main, glow } = weaponColors(def), m = new MB();
   switch (ps) {
     case 1: m.cyl(0, 0, 0, 0.35, 0.35, 1.3, 7, WHITE, 0, 'x'); m.cyl(0.95, 0, 0, 0.35, 0, 0.6, 7, main, 0, 'x'); for (const [y, z] of [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) m.cbox(-0.55, y, z, 0.4, y ? 0.5 : 0.06, z ? 0.5 : 0.06, main); m.cyl(-0.75, 0, 0, 0.25, 0.25, 0.1, 6, [1, 0.7, 0.2], 1, 'x'); break;
@@ -328,6 +428,8 @@ export function projMesh(ps, def) {
     case 5: m.cyl(0, 0, 0, 0.55, 0.55, 0.16, 8, DARK); m.cyl(0, 0.1, 0, 0.2, 0.2, 0.06, 6, glow, 1); break;
     case 6: m.ball(0, 0, 0, 0.42, 0.42, 0.42, mul(glow, 0.7), 1, 6); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1); m.cyl(0, 0, 0, 0.75, 0.75, 0.05, 10, glow, 1, 'z'); break;
     case 7: m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'x'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, main, 1, 'y'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'z'); break;
+    case 8: spike(m, main, glow); break;
+    case 9: bomb(m, 0, modeCol(def, mi)); break;
     default: m.ball(0, 0, 0, 0.5, 0.5, 0.5, main, 0.7, 6);
   }
   return m.data();
