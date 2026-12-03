@@ -8,10 +8,11 @@ import { THEMES } from '../shared/maps.js';
 import { Room } from '../shared/room.js';
 import { decodeCfg, readSnap, writeCmd, quantCmd } from '../shared/proto.js';
 import { m4, mul, trs, camera, rgb, hsl } from './gl.js';
-import { buildLevel, doorMesh, floppyParts, weaponMesh, weaponColors, muzzleOf, projMesh, pickupMesh, ringMesh, unitBox, glyphMesh, zigMesh, modeCol, SPIKES, BOMB_AT } from './models.js';
+import { buildLevel, doorMesh, floppyParts, weaponMesh, weaponColors, muzzleOf, projMesh, pickupMesh, ringMesh, unitBox, glyphMesh, zigMesh, modeCol, SPIKES, BOMB_AT, chrAt, KS } from './models.js';
+import { Chatter, mood } from './chatter.js';
 import { Fx } from './fx.js';
 
-const M0 = m4(), M1 = m4(), M2 = m4(), M3 = m4(), M4 = m4();
+const M0 = m4(), M1 = m4(), M2 = m4(), M3 = m4(), M4 = m4(), M5 = m4(), M6 = m4();
 const seqAfter = (a, b) => ((a - b) & 65535) < 32768 && a !== b;   // a newer than b (wrapping u16)
 const TEAM_TINT = [null, [1, 0.35, 0.3], [0.35, 0.6, 1]];
 
@@ -97,6 +98,7 @@ export class Game {
     this.hitT = 0; this.hitHead = false; this.killT = 0; this.medals = []; this.hurtT = 0; this.pickMsg = null;
     this.kick = 0; this.vmKick = 0; this.flash = 0; this.bob = 0; this.eyeH = PH.eye; this.dip = 0; this.swayX = 0; this.swayY = 0; this.stepD = 0;
     this.zoomK = 0; this.deadT = 0; this.killer = -1; this.lastWi = 0; this.swT = 0;
+    this.chat = new Chatter(this.app); this.missN = 0; this.idleT = 0; this.relV = 0; this.relSay = 0; this.moodN = 0; this.insOn = 0; this.insV = 0;
     this.result = null; this.target = null; this.onTarget = false; this.wantW = 255;
     this.fx.n = 0; this.fx.beams.length = 0; this.fx.debris.length = 0;
     const th = this.theme, c = rgb(th.sky), f = rgb(th.fog), dark = th.sun < 0.8;
@@ -313,7 +315,7 @@ export class Game {
         if (v) v.hitT = 0.12;
         fx.burst(x, y, z, 4, 3, fl & 4 ? [0.4, 0.7, 1] : [1, 0.9, 0.5], 0.06, 0.3, 1);
         if (aid === this.myId && vid !== this.myId) {
-          this.hitT = 0.22; this.hitHead = !!(fl & 1); this.hitKill = !!(fl & 2); this.hitCombo = !!(fl & 8);
+          this.missN = 0; this.hitT = 0.22; this.hitHead = !!(fl & 1); this.hitKill = !!(fl & 2); this.hitCombo = !!(fl & 8);
           snd.play(fl & 1 ? 'head' : 'hit');
           this.nums.push({ x, y: y + 0.3, z, v: dmg, t: 0.8, head: fl & 1 });
           if (this.nums.length > 12) this.nums.shift();
@@ -333,6 +335,10 @@ export class Game {
         if (this.feed.length > 5) this.feed.shift();
         if (v) { this.explodeBody(v, vid === this.myId); v.dead = true; }
         if (vid === this.myId) { this.killer = kid; this.deadT = 0.001; snd.play('die'); }
+        // a talking weapon has an opinion about it (mine; other people's only now and then, and only in sight)
+        if (vid === this.myId) { if ((this.defs[me.wi] || {}).chr & 4) this.chat.say('dead', null, 2); }
+        else if (kid === this.myId) { if ((this.defs[me.wi] || {}).chr & 4 && Math.random() < 0.7) this.chat.say('kill'); }
+        else if (k && k.vis && (this.defs[k.wi] || {}).chr & 4 && Math.random() < 0.5) this.chat.say('kill', [k.x, k.y + 2.4, k.z]);
         else if (v) this.heard('die', [v.x, v.y + 1, v.z], 1, 2);
         if (kid === this.myId && vid !== this.myId) {
           this.killT = 2.2; this.killName = v ? v.name : '';
@@ -358,9 +364,11 @@ export class Game {
         if (!def) break;
         const glb = mi & 2, m = def.modes[mi & 1];
         // an overcharged weapon fires white-turquoise shots
-        const hot = !glb && !(mi & 1) && def.ocB && (o === this.myId ? me.oc > 0 : (this.ents.get(o) || {}).oc);
+        const hot = !glb && !(mi & 1) && (def.ocB || def.ocR) && (o === this.myId ? me.oc > 0 : (this.ents.get(o) || {}).oc);
+        // talking weapons: waves in two colours, Mini-Karens fuchsia or green
+        const wc = weaponColors(def), two = def.chr & 4 && id & 1 ? (glb ? GRN : wc.main) : wc.glow;
         // sz: visual size (charged shots grow with their charge; the globes of a cluster are half the shell)
-        this.proj.set(id, { id, o, wi, mi: mi & 1, m, glb, trig: 0, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, life: m.life, col: hot ? OCCOL : m.pc && k > 0.995 ? [0.85, 1, 0.9] : weaponColors(def).glow, perfect: m.pc && k > 0.995, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : glb ? 0.55 : hot ? 1.3 : 1), lx: x, ly: y, lz: z });
+        this.proj.set(id, { id, o, wi, mi: mi & 1, m, glb, trig: 0, x, y, z, vx, vy, vz, stuck: false, spin: 0, age: 0, life: m.life, col: hot ? (def.ocR ? MGCOL : OCCOL) : m.pc && k > 0.995 ? [0.85, 1, 0.9] : two, perfect: m.pc && k > 0.995, sz: m.psz * (m.chg ? 0.5 + 0.5 * k : glb ? 0.55 : hot ? 1.3 : 1), lx: x, ly: y, lz: z });
         if (glb) break;
         if (o !== this.myId) { snd.shot(m, [x, y, z]); if (set.sndVis) this.sndDir.push({ x, y, z, t: 0.7, kind: 1 }); const n = this.ents.get(o); if (n) n.fireT = 0.08; }
         if (m.ps === 3) snd.play('quack', [x, y, z]);
@@ -381,6 +389,8 @@ export class Game {
           fx.ring(e[2], e[3] + 0.05, e[4], 0.2, p.m.rad * (p.trig ? 1.3 : 1), p.col, 0.4);
           if (p.trig) for (let i = 0; i < 4; i++) { const a = Math.random() * 6.283; fx.bolt(e[2], e[3], e[4], e[2] + Math.cos(a) * p.m.rad, e[3] + Math.random() * 1.2, e[4] + Math.sin(a) * p.m.rad, OCCOL, 0.05, 0.3, 0.5); }
           snd.play(p.trig ? 'chain' : 'pop', [e[2], e[3], e[4]], n);
+          // a Mini-Karen goes off with stars and a last word
+          if (this.defs[p.wi].chr & 4) { fx.burst(e[2], e[3] + 0.3, e[4], 7, 4, n & 1 ? MGCOL : GRN, 0.1, 0.45); this.chat.say('pop', [e[2], e[3] + 0.9, e[4]]); }
         }
         // vortex / electric shots burst into lightning; a perfect charge adds a white-green ring of bolts
         if (p && e[5] && (p.m.flags & F.PULL || p.m.chain)) for (let i = 0, n = p.perfect ? 9 : 5; i < n; i++) { const a = (i / n) * 6.283, r = p.m.rad * (p.perfect ? 1 : 0.8); fx.bolt(e[2], e[3], e[4], e[2] + Math.cos(a) * r, e[3] + (Math.random() - 0.3) * 1.5, e[4] + Math.sin(a) * r, p.col, 0.07, 0.35, 0.6); }
@@ -423,8 +433,14 @@ export class Game {
       case E.OC: {
         const n = this.ents.get(e[1]);
         if (n) n.oc = e[2];
-        if (e[1] === this.myId) { snd.play(e[2] ? 'ocon' : 'ocoff'); if (e[2]) { this.banner('overch', '#b8fff4'); this.ocMax = me.oc || this.defs[me.wi].ocT || 5; } }
-        else if (this.entPos(e[1], P)) { this.heard(e[2] ? 'ocon' : 'ocoff', [P[0], P[1] + 1, P[2]]); if (e[2]) fx.burst(P[0], P[1] + 1.2, P[2], 12, 3, OCCOL, 0.08, 0.4); }
+        const od = this.defs[e[1] === this.myId ? me.wi : n ? n.wi : -1] || {}, mg = od.ocM;      // a mode started by hand is a Manager Meltdown
+        if (e[1] === this.myId) {
+          snd.play(e[2] ? (mg ? 'mgr' : 'ocon') : 'ocoff');
+          if (e[2]) { this.banner(mg ? 'mgr' : 'overch', mg ? '#ff7ad9' : '#b8fff4'); this.ocMax = me.oc || od.ocT || 5; if (od.chr & 4) this.chat.say('mgr', null, 2); if (mg && navigator.vibrate) navigator.vibrate(90); }
+        } else if (this.entPos(e[1], P)) {
+          this.heard(e[2] ? (mg ? 'mgr' : 'ocon') : 'ocoff', [P[0], P[1] + 1, P[2]]);
+          if (e[2]) { fx.burst(P[0], P[1] + 1.2, P[2], 12, 3, mg ? MGCOL : OCCOL, 0.08, 0.4); if (od.chr & 4) this.chat.say('mgr', [P[0], P[1] + 2.4, P[2]], 2); }
+        }
         break;
       }
       case E.SAY: this.say(e[1], e[2], e[3]); break;
@@ -501,7 +517,13 @@ export class Game {
     if (mi === -2) { snd.play('overheat'); this.ventT = 1.4; this.fx.shake = Math.min(1, this.fx.shake + 0.25); return; }
     if (mi === -3) { snd.play('cooled'); return; }
     if (mi === -4) { snd.play('modesw'); this.selT = 0.3; return; }
-    if (mi < 0) { snd.play(def.heat || def.body === 10 ? 'recharge' : 'reload', null, def.reload); return; }
+    if (mi === -5) return;                                  // special mode started by hand: the server's event does the rest
+    if (mi < 0) {
+      snd.play(def.heat || def.body === 10 ? 'recharge' : 'reload', null, def.reload);
+      // a living magazine does not go quietly; now and then the change has a twist (cosmetic only, same duration)
+      if (def.chr & 1) { this.relV = Math.random() < 0.45 ? 1 + ((Math.random() * 5) | 0) : 0; snd.play('grab'); if (def.chr & 4) { this.chat.say(me.mag[me.wi] ? 'rel' : 'empty', null, 2); if (this.relV === 5) this.relSay = def.reload * 0.7; } }
+      return;
+    }
     const m = def.modes[mi], set = this.app.set, fx = this.fx, col = weaponColors(def).glow;
     const ck = m.chg ? 0.5 + 0.5 * k : 1;                   // charged shots hit harder in every sense
     snd.shot(m, null, 0.6 * (m.chg ? 0.7 + 0.5 * k : 1));
@@ -509,7 +531,8 @@ export class Game {
     if (m.pc && k >= 1) { this.perfT = 1.6; snd.play('perfect'); }
     if (def.body === 10) { this.loadT = 0.35; if (me.mag[me.wi] > 0) snd.play('load'); }   // the magazine chambers the next spike
     if (m.flags & F.HOOK) snd.tone({ w: 2, f0: 300, f1: 1200, d: 0.3, v: 0.15 });           // cable paying out
-    if (def.body === 12) {
+    if (def.chr & 4 && !mi) { this.missN++; if (set.quips > 1) snd.voice(1, null, 0.09, me.oc > 0 ? 1.4 : 1); this.chat.say('fire', null, 1); }   // every wave is a syllable
+    if (def.body > 11) {
       if (mi) { this.launchT = 0.35; snd.play('launch'); }                                  // the lower module kicks and lights up
       else { this.coreK = 1; this.sustK = Math.min(1, (this.sustK || 0) + 0.09); if (me.oc > 0) snd.tone({ w: 1, f0: 1400, f1: 500, d: 0.07, v: 0.16 }); }
     }
@@ -660,7 +683,7 @@ export class Game {
       else if (p.m.flags & F.PULL) fx.spark(p.x + (Math.random() - 0.5) * 3, p.y + (Math.random() - 0.5) * 3, p.z + (Math.random() - 0.5) * 3, 0, 0, 0, p.col, 0.06, 0.25);
       else if (Math.random() < 0.5) fx.spark(p.x, p.y, p.z, 0, 0, 0, p.col, p.sz * 0.5, 0.18);
       // energy shots leave a short glowing streak
-      if (p.m.ps === 4 && Math.hypot(p.x - p.lx, p.y - p.ly, p.z - p.lz) > 0.3) { fx.beam(p.lx, p.ly, p.lz, p.x, p.y, p.z, p.col, p.sz * 0.22, 0.09); p.lx = p.x; p.ly = p.y; p.lz = p.z; }
+      if ((p.m.ps === 4 || (p.glb && p.m.ps === 11)) && Math.hypot(p.x - p.lx, p.y - p.ly, p.z - p.lz) > 0.3) { fx.beam(p.lx, p.ly, p.lz, p.x, p.y, p.z, p.col, p.sz * 0.22, 0.09); p.lx = p.x; p.ly = p.y; p.lz = p.z; }
     }
     this.chargeFx(dt);
     fx.budget = [0.4, 0.75, 1][set.gfx];
@@ -694,7 +717,7 @@ export class Game {
     this.land = null;
     // touch: the ALT button of a two-protocol device shows which protocol is selected
     const ab = this.app.input.btn && this.app.input.btn.alt;
-    if (ab) { ab.l0 = ab.l0 || ab.textContent; const al = dw && dw.tog ? '2' + me.sel : dw && dw.am2 ? ((this.inf || me.am2[me.wi]) && me.cd2 > 0 ? Math.ceil(me.cd2) + 's' : '◉' + (this.inf ? '' : me.am2[me.wi])) : ab.l0; if (ab.textContent !== al) ab.textContent = al; }
+    if (ab) { ab.l0 = ab.l0 || ab.textContent; const al = dw && dw.tog ? '2' + me.sel : dw && dw.am2 ? dw.ocM && me.en >= 100 && me.oc <= 0 ? '☎' : ((this.inf || me.am2[me.wi]) && me.cd2 > 0 ? Math.ceil(me.cd2) + 's' : '◉' + (this.inf ? '' : me.am2[me.wi])) : ab.l0; if (ab.textContent !== al) ab.textContent = al; }
     if (dm && dm.grav && dm.rad && set.traj !== false && me.alive && me.rl <= 0 && this.cam.right) {
       const E3 = this.eye(A), D = this.aim(Bp), st = this.app.input.isTouch ? 0.09 : 0.05;
       let x = E3[0] + D[0] * 0.5, y = E3[1] - 0.12 + D[1] * 0.5, z = E3[2] + D[2] * 0.5, vx = D[0] * dm.spd, vy = D[1] * dm.spd, vz = D[2] * dm.spd;
@@ -766,12 +789,31 @@ export class Game {
     // electric weapons hum quietly while held
     if (def.body === 9 && (this.humT = (this.humT || 0) - dt) <= 0) { this.humT = 0.9 + Math.random() * 0.5; snd.tone({ w: 2, f0: 58, f1: 62, d: 0.5, v: 0.035, a: 0.15 }); if (Math.random() < 0.4) snd.tone({ w: 4, f0: 1800, f1: 900, d: 0.03, v: 0.04, bp: 1 }); }
     // VOLT-CLUSTER: the core hums (faster when overcharged), the launcher clicks when it is ready again
-    if (def.body === 12) {
-      if ((this.humT = (this.humT || 0) - dt) <= 0) { this.humT = me.oc > 0 ? 0.28 : 1.1; snd.tone({ w: 0, f0: me.oc > 0 ? 220 : 110, f1: me.oc > 0 ? 330 : 116, d: me.oc > 0 ? 0.25 : 0.6, v: me.oc > 0 ? 0.06 : 0.03, a: 0.1 }); }
+    // weapons with a character: complaints when idle or when the shots keep missing, a mutter as the mood worsens,
+    // a reaction to being looked at (one time in a hundred: the review)
+    this.chat.step(dt);
+    if (def.chr & 4 && me.alive) {
+      this.idleT = Math.hypot(me.vx, me.vz) > 0.5 || me.fh || this.yaw !== this.idleY ? 0 : this.idleT + dt;
+      this.idleY = this.yaw;
+      if (this.idleT > 12) { this.idleT = 0; this.chat.say('idle'); }
+      if (this.missN >= 16) { this.missN = 0; this.chat.say('miss'); }
+      const md = mood(me.en);
+      if (md !== this.moodN) { if (md > this.moodN && md < 4 && me.oc <= 0) this.chat.say('mut'); this.moodN = md; }
+      if (this.inspectT > 2.3 && !this.insOn) { this.insOn = 1; this.insV = Math.random() < 0.01 ? 1 : 0; this.chat.say(this.insV ? 'star' : 'look', null, 2); if (def.chr & 2) snd.play('squeak'); }
+      if (this.inspectT <= 0) this.insOn = 0;
+      if (this.relSay > 0 && (this.relSay -= dt) <= 0) this.chat.say('rel', null, 2);
+    }
+    // a gauge that waits for the button: from three quarters up the weapon whines higher and higher and throws sparks
+    if (def.ocM && me.alive && (me.en >= 75 || me.oc > 0)) {
+      if (me.oc <= 0 && (this.humT = (this.humT || 0) - dt) <= 0) { this.humT = 0.75 - me.en * 0.005; snd.tone({ w: 0, f0: 150 + me.en * 5, f1: 190 + me.en * 6, d: 0.22, v: 0.05, a: 0.05 }); }
+      if (!this.app.set.motion && Math.random() < (me.oc > 0 ? 0.6 : 0.25) && this.muzzle(P)) fx.spark(P[0] - this.cam.fwd[0] * (0.2 + Math.random() * 0.5), P[1] - this.cam.fwd[1] * 0.4 - 0.05, P[2] - this.cam.fwd[2] * (0.2 + Math.random() * 0.5), (Math.random() - 0.5) * 0.6, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6, Math.random() < 0.5 ? MGCOL : [1, 0.25, 0.2], 0.014, 0.25);
+    }
+    if (def.body > 11) {
+      if (def.body === 12 && (this.humT = (this.humT || 0) - dt) <= 0) { this.humT = me.oc > 0 ? 0.28 : 1.1; snd.tone({ w: 0, f0: me.oc > 0 ? 220 : 110, f1: me.oc > 0 ? 330 : 116, d: me.oc > 0 ? 0.25 : 0.6, v: me.oc > 0 ? 0.06 : 0.03, a: 0.1 }); }
       const rdy = me.cd2 <= 0 && me.am2[me.wi] > 0;
       if (rdy && this.altRdy === false && me.alive) { snd.play('load'); this.launchT = -0.3; }
       this.altRdy = rdy;
-      if (me.oc > 0 && me.alive && !this.app.set.motion && Math.random() < 0.5 && this.muzzle(P)) fx.spark(P[0] - this.cam.fwd[0] * Math.random() * 0.5, P[1] - this.cam.fwd[1] * Math.random() * 0.5 + 0.03, P[2] - this.cam.fwd[2] * Math.random() * 0.5, (Math.random() - 0.5) * 0.6, Math.random() * 0.6, (Math.random() - 0.5) * 0.6, OCCOL, 0.012, 0.18);
+      if (def.body === 12 && me.oc > 0 && me.alive && !this.app.set.motion && Math.random() < 0.5 && this.muzzle(P)) fx.spark(P[0] - this.cam.fwd[0] * Math.random() * 0.5, P[1] - this.cam.fwd[1] * Math.random() * 0.5 + 0.03, P[2] - this.cam.fwd[2] * Math.random() * 0.5, (Math.random() - 0.5) * 0.6, Math.random() * 0.6, (Math.random() - 0.5) * 0.6, OCCOL, 0.012, 0.18);
     } else this.altRdy = null;
     this.coreK = Math.max(0, (this.coreK || 0) - dt * 7); this.sustK = Math.max(0, (this.sustK || 0) - dt * 0.6);
     if (this.launchT > 0) this.launchT = Math.max(0, this.launchT - dt); else if (this.launchT < 0) this.launchT = Math.min(0, this.launchT + dt);
@@ -786,6 +828,40 @@ export class Game {
       const d = this.defs[e.wi];
       fx.spark(e.x + Math.cos(e.yaw) * 0.8, e.y + 1.25 * this.ph.scale, e.z + Math.sin(e.yaw) * 0.8, 0, 0.3, 0, d ? weaponColors(d).glow : [1, 1, 1], 0.2, 0.15);
     }
+  }
+  /**
+   * The decorative characters of a weapon in first person: the magazine that is a person and the mascot; on the
+   * BLAST-BLAH also the canister and the tuft of hair. Everything here is cosmetic and driven by local state.
+   */
+  chr(def, t, tint, ins) {
+    const R = this.R, me = this.me, S = def.size, A = chrAt(def), wi = me.wi, set = this.app.set, calm = set.motion ? 0.3 : 1, shot = this.coreK || 0;
+    const md = me.oc > 0 && def.ocM ? 1 : 0, rage = md ? 1 : def.en ? me.en / 100 : 0, talk = this.chat.talk > 0 || shot > 0.3;
+    // one piece: its hinge inside the parent, three angles, a stretch; the result stays in `out` for its own children
+    const put = (n, par, out, x, y, yaw, pit, rol, sx = 1, sy = 1, sz = 1, tn = tint) => { const g = this.wmesh(wi, 0, n); trs(M4, x * S, y * S, 0, yaw, pit, rol, sx, sy, sz); mul(out, par, M4); if (g) R.draw(g, out, tn); };
+    if (def.body === 13) {
+      const k = 1 + shot * 0.07 + md * 0.05 * Math.sin(t * 30) * calm, lt = this.launchT > 0 ? Math.sin(this.launchT / 0.35 * Math.PI) : 0;
+      put(3, M0, M3, A.can[0] - lt * 0.07, A.can[1], 0, 0, 0, 1, k, k, lt ? [1.5, 1.5, 1.5, lt * 0.5] : tint);                            // the canister beats with every shot and kicks when it launches
+      put(4, M0, M3, A.tas[0], A.tas[1], 0, (Math.sin(t * 2.2) * 0.1 + Math.sin(this.bob) * 0.12 + shot * 0.3) * calm, 0);              // the tuft sways
+    }
+    if (def.chr & 2) put(14, M0, M3, A.masc[0], A.masc[1], md ? t * 14 * calm : Math.sin(t * 1.7) * 0.25, (Math.sin(t * 3) * 0.07 + shot * 0.25 * Math.sin(t * 50)) * calm + ins * Math.sin(t * 16) * 0.3, 0);
+    if (!(def.chr & 1)) return;
+    // reload: the old magazine is dragged out protesting, a new one comes up and folds its arms
+    const rk = me.rl > 0 ? 1 - me.rl / def.reload : 1, v = me.rl > 0 ? this.relV : 0, after = rk > 0.8 && rk < 1;
+    if (rk >= 0.3 && rk < 0.5) return;
+    let out = rk < 0.3 ? rk / 0.3 : Math.max(0, 1 - (rk - 0.5) / 0.3);
+    if (v === 1 && rk < 0.3) out = out * out * out + Math.sin(t * 60) * 0.03;                                                           // variant: she clings to the weapon
+    const flail = me.rl > 0 && rk < 0.5 ? 1 : md ? 1 : rage >= 0.75 ? 0.7 : rage >= 0.5 ? 0.4 : 0, fa = (2 + Math.sin(t * 26) * 0.6) * flail;
+    const kt = tint && !md ? tint : md ? (set.flash && (t * 9) & 1 ? [1.8, 0.9, 1.5, 0.15] : MELT) : rage >= 0.25 ? [1 + 0.12 * (1 + Math.sin(t * 6)) * rage, 0.94, 0.97, 0] : null;
+    put(6, M0, M5, A.mag[0] + 0.12 * out, A.mag[1] - 0.3 * out, -0.5 * out, 0.6 * out, 0, 1, 1, 1, kt);
+    const hy = (rage >= 0.25 ? Math.sin(t * (md ? 24 : 5)) * 0.2 * rage * calm : 0) + ins * 0.7 + (v === 4 && after ? Math.sin(t * 22) * 0.4 : 0);   // head: shaking with rage, turning to the camera, variant: "no, no, no"
+    put(7, M5, M6, A.neck[0] * KS, A.neck[1] * KS, hy, 0, talk ? Math.sin(t * 20) * 0.06 : 0, 1, 1, 1, kt);
+    const open = talk ? 0.5 + 0.5 * Math.sin(t * 34) : rage * 0.3 * Math.abs(Math.sin(t * 3));
+    put(8, M6, M3, 0, 0.03 * KS, 0, 0, 0, 1 + open * 0.4, 1 + open * 3.5);                                                                     // mouth
+    put(9, M6, M3, 0, (A.face[1] + 0.045 - rage * 0.008) * KS, 0, 0, 0, 1, 1 + rage * 1.3);                                                      // eyebrows drop and steepen
+    put(12, M6, M3, (rage >= 0.5 || shot > 0.3 ? Math.sin(t * 70) * 0.004 * calm : 0), (A.face[1] + 0.012 - ins * 0.022 + (v === 3 && after ? Math.sin((rk - 0.8) * 5 * Math.PI) * 0.02 : 0)) * KS, 0, 0, 0, 1, 1, 1, md && set.flash && (t * 10) & 1 ? [2, 2, 2, 0.3] : kt);   // glasses: rattling, lowered for the look of disapproval, variant: pushed back up
+    put(13, M6, M3, 0, 0.045 * KS, 0, (Math.sin(t * 4.5) * 0.15 + hy * 0.3) * calm, 0);                                                        // earrings
+    put(10, M5, M3, A.armL[0] * KS, A.armL[1] * KS, 0, flail ? -fa : -0.12, 0, 1, 1, 1, kt);                                                        // arms: folded, or in the air
+    put(11, M5, M3, A.armR[0] * KS, A.armR[1] * KS, v === 2 && after ? 1.2 : 0, flail ? fa : 0.12, 0, 1, 1, 1, kt);                                 // variant: a finger pointed at the player
   }
   /** Tint for a weapon's energy cells: cyan at rest, white while charging, red as it heats, dark while recharging. */
   cellTint(heat, charge, oh, reloadK, t, out) {
@@ -939,9 +1015,9 @@ export class Game {
         const hx = 0.02 + Math.sin(ap) * 0.36, hyy = sh - Math.cos(ap) * 0.36;
         trs(M2, hx, hyy, 0.3, 0, e.pitch + (e.fireT > 0 ? 0.25 : 0), 0, 1.25);
         const cells = this.wmesh(e.wi, 1, 2);
-        R.draw(this.wmesh(e.wi, 1, cells ? 1 : 0), mul(M0, base, M2), tint);
         const wd = this.defs[e.wi];
-        if (cells) R.draw(cells, M0, wd.body === 12 ? this.voltTint(e.oc, e.fireT > 0 ? 1 : 0, 0, t, CELL) : wd.body > 10 ? this.devCol(wd, 0, CELL) : this.cellTint(e.flags & 128 ? 100 : 0, e.flags & 64 ? 0.8 : 0, e.flags & 128, e.flags & 32 ? 0.4 : 0, t, CELL));
+        R.draw(this.wmesh(e.wi, 1, cells ? 1 : 0), mul(M0, base, M2), e.oc && wd.ocM ? MELT : tint);
+        if (cells) R.draw(cells, M0, wd.body > 11 ? this.voltTint(e.oc, e.fireT > 0 ? 1 : 0, 0, t, CELL) : wd.body > 10 ? this.devCol(wd, 0, CELL) : this.cellTint(e.flags & 128 ? 100 : 0, e.flags & 64 ? 0.8 : 0, e.flags & 128, e.flags & 32 ? 0.4 : 0, t, CELL));
         // the spike at the muzzle is missing while it is out on the cable
         if (wd.body === 10 && !this.teth.has(e.id)) { trs(M4, SPIKES[0][0] * wd.size, SPIKES[0][1] * wd.size, 0, 0, 0, 0, SPIKES[0][2] * wd.size); R.draw(this.mesh('j' + e.wi + '|0', () => projMesh(8, wd, 0)), mul(M3, M0, M4), tint); }
         if (cells && dist < 30) { const zap = this.wmesh(e.wi, 0, 3 + (((t * 12) | 0) + e.id) % 3); if (zap) R.draw(zap, M0, e.flags & 64 ? ZAPHOT : null); }
@@ -961,6 +1037,8 @@ export class Game {
         this.display(M1, this.devText(String(Math.max(0, Math.ceil(p.life * 10))).padStart(2, '0')), this.devCol(this.defs[p.wi], p.mi, CELL), t, 1);
         continue;
       }
+      // Mini-Karens (and the shell they come from) keep their angry face turned to whoever is looking
+      if (p.m.ps === 11) { const q = p.sz * (p.glb ? 1.5 : 1); trs(M0, p.x, p.y, p.z, Math.atan2(p.x - E3[0], E3[2] - p.z) + Math.PI, 0, Math.sin(p.age * 22) * 0.25, q, q * (1 + 0.2 * Math.sin(p.age * 17)), q); R.draw(m, M0, [p.col[0] * 1.3, p.col[1] * 1.3, p.col[2] * 1.3, 0.12]); continue; }
       if (p.glb) { trs(M0, p.x, p.y, p.z, p.spin, p.spin * 0.7, 0, p.sz * (p.trig ? 1.5 + 0.3 * Math.sin(t * 40) : 1 + 0.15 * Math.sin(p.age * 14))); R.draw(m, M0, p.trig ? [1.6, 1.6, 1.6, 0.6] : null); continue; }
       const sp = Math.hypot(p.vx, p.vz), s = p.m.psz;
       const duck = p.m.ps === 3, tumble = p.m.ps === 2 || p.m.ps === 5 || p.m.ps === 7 || p.m.ps === 0;
@@ -1028,10 +1106,10 @@ export class Game {
       const bx = Math.cos(this.bob) * 0.012 * mv, by = Math.abs(Math.sin(this.bob)) * 0.014 * mv;
       const rl = me.rl > 0 ? Math.sin(Math.min(1, (def.reload - me.rl) / def.reload) * Math.PI) : 0;   // reload dip
       const sw = this.swT > 0 ? this.swT / 0.22 : 0;
-      const f = 0.5 - this.vmKick * 0.06 - this.zoomK * 0.1, rgt = 0.23 + bx - this.zoomK * 0.2, up = -0.2 - by - rl * 0.22 - sw * 0.3 - this.dip * 0.5;
+      const f = 0.5 - this.vmKick * 0.06 - this.zoomK * 0.1, rgt = 0.23 + bx - this.zoomK * 0.2, up = -0.2 - by - rl * (def.chr & 1 ? 0.06 : 0.22) - sw * 0.3 - this.dip * 0.5 + (def.body === 13 ? 0.035 : 0);
       const A = cam.fwd, Rv = cam.right, U = cam.up;
       const x = E3[0] + A[0] * f + Rv[0] * rgt + U[0] * up, y = E3[1] + A[1] * f + Rv[1] * rgt + U[1] * up, z = E3[2] + A[2] * f + Rv[2] * rgt + U[2] * up;
-      const s = Math.min(0.62, 0.3 / muzzleOf(def) + 0.2) * (def.body === 9 ? 0.82 : 1);   // the crossbow's big arc must not hide the view
+      const s = Math.min(0.62, 0.3 / muzzleOf(def) + 0.2) * (def.body === 9 ? 0.82 : def.body === 13 ? 0.8 : 1);   // the crossbow's big arc and the complaint cannon must not hide the view
       // procedural extras: idle breathing, charge vibration, overheat tilt (venting), inspect turn
       const ck = this.chK || 0, vib = ck * 0.004, idle = motion ? Math.sin(t * 1.3) * 0.004 : 0;
       const hot = me.oh ? 1 : 0, vt = this.ventK = (this.ventK || 0) + (hot - (this.ventK || 0)) * Math.min(1, dt * 8);
@@ -1043,9 +1121,11 @@ export class Game {
       const cells = this.wmesh(me.wi, 0, 2);
       const cant = def.body === 9 ? 1 : 0;                  // the crossbow is held canted, so its arc faces the player
       trs(M0, x + Rv[0] * jx + U[0] * (jy + idle) - A[0] * (ck * 0.03 - stab), y + Rv[1] * jx + U[1] * (jy + idle + ins * 0.05) - A[1] * (ck * 0.03 - stab), z + Rv[2] * jx + U[2] * (jy + idle) - A[2] * (ck * 0.03 - stab),
-        yaw - 0.06 + ins * 1.1 - cant * 0.2, pitch + this.vmKick * 0.12 - rl * 0.9 - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9 - cant * 0.55 + pk * 0.05, s * gw, s / gw, s);
-      R.draw(this.wmesh(me.wi, 0, cells ? 1 : 0), M0, me.prot > 0 ? [1, 1, 1, 0.15] : me.gl > 0 ? [1 + Math.sin(t * 7), 1 + Math.sin(t * 7 + 2), 1 + Math.sin(t * 7 + 4), 0.05] : me.oh ? [1.25, 0.9, 0.9, 0.04] : null);
-      if (cells) R.draw(cells, M0, def.body === 12 ? this.voltTint(me.oc > 0, this.coreK, this.sustK, t, CELL) : def.body > 10 ? this.devCol(def, me.sel, CELL) : this.cellTint(me.heat, ck, me.oh, me.rl > 0 ? 1 - me.rl / def.reload : 0, t, CELL));
+        yaw - 0.06 + ins * 1.1 - cant * 0.2, pitch + this.vmKick * 0.12 - rl * (def.chr & 1 ? 0.25 : 0.9) - sw * 0.8 + vt * 0.22 + ins * 0.25, rl * 0.6 + vt * 0.28 - ins * 0.9 - cant * 0.55 + pk * 0.05, s * gw, s / gw, s);
+      const wt = me.prot > 0 ? [1, 1, 1, 0.15] : me.gl > 0 ? [1 + Math.sin(t * 7), 1 + Math.sin(t * 7 + 2), 1 + Math.sin(t * 7 + 4), 0.05] : me.oh ? [1.25, 0.9, 0.9, 0.04] : me.oc > 0 && def.ocM ? MELT : null;
+      R.draw(this.wmesh(me.wi, 0, cells || def.chr ? 1 : 0), M0, wt);
+      if (def.chr || def.body === 13) this.chr(def, t, wt, ins);
+      if (cells) R.draw(cells, M0, def.body > 11 ? this.voltTint(me.oc > 0, this.coreK, this.sustK, t, CELL) : def.body > 10 ? this.devCol(def, me.sel, CELL) : this.cellTint(me.heat, ck, me.oh, me.rl > 0 ? 1 - me.rl / def.reload : 0, t, CELL));
       if (def.body === 10) this.spikes(def, this.inspectT > 0 ? 1 - this.inspectT / 2.4 : 0);
       if (def.body === 12) {
         // the curved magazine drops out and a new one comes up; the launcher kicks back when it fires and racks when it is ready again
@@ -1054,14 +1134,14 @@ export class Game {
         if (rk < 0.3 || rk > 0.55) R.draw(this.wmesh(me.wi, 0, 3), mul(M3, M0, M4));
         trs(M4, -(lt > 0 ? Math.sin(lt / 0.35 * Math.PI) * 0.09 : Math.sin(-lt / 0.3 * Math.PI) * -0.04) * def.size, 0, 0, 0, 0, 0, 1);
         R.draw(this.wmesh(me.wi, 0, 4), mul(M3, M0, M4), lt > 0 ? [1.5, 1.5, 1.5, lt * 1.6] : me.cd2 > 0 || !me.am2[me.wi] ? [0.55, 0.55, 0.55, 0] : null);
-      } else if (def.body > 10) {
+      } else if (def.body === 11) {
         // the display: the selected protocol, scrambled for a moment when it changes
         trs(M4, BOMB_AT[0] * def.size, BOMB_AT[1] * def.size, 0, Math.PI / 2, 0, 0, def.size);
         mul(M3, M0, M4);
         this.display(M3, this.devText(this.selT > 0 ? '' + ((t * 40) % 10 | 0) + ((t * 57) % 10 | 0) : '2' + me.sel), this.devCol(def, me.sel, CELL), t, this.selT > 0);
       }
       // animated electricity (weapons that have lightning shapes): one arc at rest, more and brighter while charging
-      if (cells && me.rl <= 0 && def.body !== 12) {
+      if (cells && me.rl <= 0 && def.body < 12) {
         const f = (t * 14) | 0, zap = this.wmesh(me.wi, 0, 3 + f % 3);
         if (zap && (ck > 0 || f % 4 !== 3)) {
           R.draw(zap, M0, ck > 0 ? ZAPHOT : null);
@@ -1082,6 +1162,7 @@ export class Game {
 const NOOP = () => {};
 const P3 = [0, 0, 0], WHITE = [1, 1, 1], VIOLET = [0.7, 0.35, 1], HUES = [[0.3, 0.95, 1], [1, 0.3, 0.8], [1, 0.85, 0.2]];
 const CELL = [1, 1, 1, 0];
+const MGCOL = [1, 0.5, 0.88], GRN = [0.55, 1, 0.35], MELT = [1.4, 0.72, 1.25, 0.1];   // Manager Meltdown pink, Mini-Karen green, the weapon's tint while it lasts
 const OCCOL = [0.82, 1, 0.97];                           // overcharge / chain reaction: white-turquoise
 const ZAPHOT = [1, 1, 1, 0.5];
 const HITTINT = [1, 1, 1, 0.55];

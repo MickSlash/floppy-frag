@@ -1,10 +1,12 @@
-# FLOPPY FRAG network protocol (version 7)
+# FLOPPY FRAG network protocol (version 8)
 
 Version history: 3 first release · 4 charge and heat state, projectile charge, `VENT` event (R-144 Redline) ·
 5 `CHAIN` event (ARC-X Emerald Storm), weapon format 3 ·
 6 tether, protocol and glitch state in the own block, events 20–25 (SPIKE-X, Data Bomb), weapon format 4, up to 28 weapons ·
 7 special-fire rounds, cooldown, core energy and Overcharge time in the own block, events 26–27, the globe bit of
-`PSPAWN`, `PEND` code 2 (VOLT-CLUSTER), weapon format 5, up to 30 weapons.
+`PSPAWN`, `PEND` code 2 (VOLT-CLUSTER), weapon format 5, up to 30 weapons ·
+8 weapon format 6 (manual special mode, rate bonus, energy per kill, characters: BLAST-BLAH), the `OC` event is also
+sent when the mode is started by hand; no new messages or fields on the wire.
 
 Source of truth: `src/shared/defs.js` (ids, constants), `src/shared/proto.js` (byte layouts),
 `src/shared/room.js` (match logic), `src/server/server.js` (lobby), `src/server/ws.js` (transport).
@@ -161,7 +163,7 @@ Binary map (`encodeMap`): `u8 version=1 | u8 theme | str name | u32 seed | u16 n
 At most 700 items. A map share code is `'M'` + base64url of these bytes.
 
 Binary weapon (`encodeWeapon`): `u8 version=5 | str name | u16 hue | u8 body | u8 size*20 | u16 parts | u8 mag |
-u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 tog | u8 am2 | u8 cd2*10 | u8 en*20 | u8 ocT*10 | u8 ocB |
+u16 res | u8 reload*10 | u8 heat*2 | u8 cool | u8 tog | u8 am2 | u8 cd2*10 | u8 en*20 | u8 ocT*10 | u8 ocB | u8 ocM | u8 ocR | u8 enK | u8 chr (the last four from format 6) |
 u8 nModes (1–2) | nModes × 37 bytes`. Decoders also accept
 version 1 (no heat/cool bytes, 25-byte modes), version 2 (26-byte modes: adds `chg`) and version 3 (28-byte modes:
 adds `chain` and `pc`; no `tog` byte). Version 4 adds `pull`, `combo`, `ck`, `al`, `dur`, `bug` (34-byte modes). Version 5 adds the five header bytes

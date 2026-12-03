@@ -502,9 +502,9 @@ test('loadout rules per mode and modifier', () => {
   ({ p } = load({ mode: M.TDM })); assert.equal(p.own, 0b11);
   ({ p } = load({ mode: M.KOTH })); assert.equal(p.own, 0b11);
   ({ p } = load({ mode: M.INSTA })); assert.equal(p.own, 1 << WI.RAIL); assert.equal(p.wi, WI.RAIL);
-  ({ p } = load({ mode: M.GG })); assert.equal(p.own, 1 << 16, 'gun game starts with the last weapon of the list'); assert.equal(p.wi, 16);
+  ({ p } = load({ mode: M.GG })); assert.equal(p.own, 1 << 17, 'gun game starts with the last weapon of the list'); assert.equal(p.wi, 17);
   ({ p } = load({ mode: M.SAND }));
-  assert.equal(p.own, 0x1ffff, 'sandbox: all seventeen');
+  assert.equal(p.own, 0x3ffff, 'sandbox: all eighteen');
   for (let i = 0; i < 12; i++) { assert.equal(p.mag[i], WEAPONS[i].mag); assert.equal(p.res[i], WEAPONS[i].res); }
   ({ p } = load({ mods: MOD.ROCKETS })); assert.equal(p.own, 1 << WI.ROCKET); assert.equal(p.wi, WI.ROCKET);
   ({ p } = load({ mods: MOD.ROCKETS | MOD.RANDWEP })); assert.equal(p.own, 1 << WI.ROCKET, 'rockets win over random weapons');
@@ -512,7 +512,7 @@ test('loadout rules per mode and modifier', () => {
   for (let seed = 1; seed <= 40; seed++) {
     const r = load({ mods: MOD.RANDWEP, seed });
     assert.equal(r.p.own, 1 << r.p.wi, 'random weapons: exactly one weapon');
-    assert.ok(r.p.wi >= 0 && r.p.wi < 17);
+    assert.ok(r.p.wi >= 0 && r.p.wi < 18);
     seen.add(r.p.wi);
   }
   assert.ok(seen.size >= 8, `random weapons vary (${seen.size} different ones in 40 matches)`);
@@ -668,21 +668,21 @@ test('team deathmatch: team scores, score limit, time-out and draw', () => {
 test('gun game: promotion on every kill, demotion on suicide/fall, win after the last weapon', () => {
   const sim = mk({ mode: M.GG }), a = sim.add('A', 0, 0), b = sim.add('B', 10, 0);
   sim.go();
-  assert.equal(a.ggl, 0); assert.equal(a.wi, 16);
+  assert.equal(a.ggl, 0); assert.equal(a.wi, 17);
   a.hp = 60; a.armor = 25;
   hurt(sim, b, 1000, a);
-  assert.equal(a.ggl, 1); assert.equal(a.wi, 15); assert.equal(a.own, 1 << 15, 'promoted to the next weapon at once');
+  assert.equal(a.ggl, 1); assert.equal(a.wi, 16); assert.equal(a.own, 1 << 16, 'promoted to the next weapon at once');
   assert.equal(a.hp, 60); assert.equal(a.armor, 25, 'health and armour are kept on promotion');
   assert.deepEqual(evs(sim, E.SAY).filter((e) => e[1] === SAY.GG_LEVEL).pop(), [E.SAY, SAY.GG_LEVEL, a.id, 1]);
   sim.run(110); b.prot = 0;
-  assert.equal(b.wi, 16, 'the victim keeps their level');
+  assert.equal(b.wi, 17, 'the victim keeps their level');
   hurt(sim, b, 1000, a);
-  assert.equal(a.ggl, 2); assert.equal(a.wi, 14);
+  assert.equal(a.ggl, 2); assert.equal(a.wi, 15);
   // suicide and falling: one level down (never below 0)
   sim.kill(a, null, -1, 0);
   assert.equal(a.ggl, 1);
   sim.run(110);
-  assert.equal(a.wi, 15, 'respawns with the demoted weapon');
+  assert.equal(a.wi, 16, 'respawns with the demoted weapon');
   place(a, 20, 0, 20);                                                 // away from B (both respawn at the only spawn point)
   a.prot = 0; sim.explode(a.x, a.y + 0.5, a.z, WEAPONS[WI.ROCKET].modes[0], a, WI.ROCKET, 1); a.hp = 1;
   sim.explode(a.x, a.y + 0.5, a.z, WEAPONS[WI.ROCKET].modes[0], a, WI.ROCKET, 1);
@@ -690,21 +690,21 @@ test('gun game: promotion on every kill, demotion on suicide/fall, win after the
   sim.kill(b, null, -1, 0);
   assert.equal(b.ggl, 0, 'not below level 0');
   sim.run(110);
-  // ladder: 16, 15, ... 0, then the win
+  // ladder: 17, 16, ... 0, then the win
   const order = [];
-  for (let k = 0; k < 17; k++) {
+  for (let k = 0; k < 18; k++) {
     order.push(a.wi);
     assert.equal(sim.phase, PHASE.PLAY);
     b.prot = 0; hurt(sim, b, 1000, a);
     sim.run(110);
   }
-  assert.deepEqual(order, [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0], 'big toys first, the pistol last');
+  assert.deepEqual(order, [17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0], 'big toys first, the pistol last');
   assert.equal(sim.phase, PHASE.END);
   assert.deepEqual(sim.winner, [0, a.id]);
   // weapon pickups are locked
   const s2 = mk({ mode: M.GG, items: [[PICK, 5, 0, -0.5, 1, 1, 1, 0, 0, PK.WEAPON + 3]] }), c = s2.add('C');
   s2.go(); place(c, 5.5, 0, 0); s2.run(5);
-  assert.equal(c.own, 1 << 16);
+  assert.equal(c.own, 1 << 17);
   // with a short custom list the ladder is as long as the list
   const s3 = mk({ mode: M.GG, cfg: { weapons: WEAPONS.slice(0, 3) } }), d = s3.add('D'), e = s3.add('E', 10);
   s3.go();

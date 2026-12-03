@@ -269,7 +269,7 @@ export class WeaponEditor {
       const auto = h('input', { type: 'checkbox', checked: !!m.auto, 'data-k': p + 'auto', onchange: () => { m.auto = auto.checked ? 1 : 0; this.changed(); } });
       kids.push(h('label.row.chk', auto, h('span', t('w_auto'))));
       if (m.k === K.PROJ) {
-        kids.push(this.lab('w_ps'), this.pick(p + 'ps', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((j) => t('ps' + j))), this.num(p + 'psz', 'w_psz', 0.1, 4, 0.05),
+        kids.push(this.lab('w_ps'), this.pick(p + 'ps', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((j) => t('ps' + j))), this.num(p + 'psz', 'w_psz', 0.1, 4, 0.05),
           this.lab('we_behave'), this.bits(p + 'flags', [1, 2, 4, 8, 16, 32, 64, 128].map((b) => [b, t('w_f' + b)])));
       }
       kids.push(this.lab('w_fx'), this.pick(p + 'fx', Array.from({ length: FXS }, (x, j) => t('we_fx' + j))),
@@ -323,9 +323,11 @@ export class WeaponEditor {
         h('div.we-hue', this.num('hue', 'w_hue', 0, 359, 1), sw),
         this.lab('w_shape'), this.pick('body', Array.from({ length: BODIES }, (x, i) => t('we_body' + i))),
         this.num('size', 'w_sizeW', 0.5, 1.8, 0.05),
-        this.lab('w_parts'), this.bits('parts', Array.from({ length: PARTS }, (x, i) => [1 << i, t('we_part' + i)]))),
+        this.lab('w_parts'), this.bits('parts', Array.from({ length: PARTS }, (x, i) => [1 << i, t('we_part' + i)])),
+        this.bits('chr', [1, 2, 4].map((b) => [b, t('w_chr' + b)]))),
       this.sec('w_ammo', this.num('mag', 'w_mag', 1, 200, 1), this.num('res', 'w_res', 0, 999, 1), this.num('reload', 'w_reload', 0.2, 6, 0.1, ' s'), this.num('heat', 'w_heat', 0, 50, 0.5, ' %'), this.num('cool', 'w_cool', 5, 100, 1, ' %/s'), this.num('tog', 'w_tog', 0, 1, 1),
-        this.num('am2', 'w_am2', 0, 9, 1), this.num('cd2', 'w_cd2', 0, 20, 0.5, ' s'), this.num('en', 'w_en', 0, 5, 0.05, ' %'), this.num('ocT', 'w_ocT', 0, 10, 0.5, ' s'), this.num('ocB', 'w_ocB', 0, 50, 1, ' %')),
+        this.num('am2', 'w_am2', 0, 9, 1), this.num('cd2', 'w_cd2', 0, 20, 0.5, ' s'), this.num('en', 'w_en', 0, 5, 0.05, ' %'), this.num('ocT', 'w_ocT', 0, 10, 0.5, ' s'), this.num('ocB', 'w_ocB', 0, 50, 1, ' %'),
+        this.num('ocR', 'w_ocR', 0, 50, 1, ' %'), this.num('enK', 'w_enK', 0, 50, 1, ' %'), this.num('ocM', 'w_ocM', 0, 1, 1)),
       this.modeSec(0), this.modeSec(1),
       this.sec('e_code',
         code, h('div.chips', bt('e_copy', () => {

@@ -118,12 +118,12 @@ try {
 
   // ------------------------------------------------------------------ local modes
   {
-    const c = checker('offline: Gun Game starts with it, launcher rounds are used up and come back with the pickup, bots use it');
+    const c = checker('offline: Gun Game has it as the second step, launcher rounds are used up and come back with the pickup, bots use it');
     const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
     const p = await open(ctx, srv.url, { name: 'Solo' });
-    await p.evaluate(() => { const FF = window.FF; FF.noAutoPause = true; FF.startLocal(FF.ui.localCfg({ map: 0, mode: 2, mods: 0, bots: 3, skill: 2, adaptive: false, time: 5 })); FF.step(260); });
+    await p.evaluate(() => { const FF = window.FF; FF.noAutoPause = true; FF.startLocal(FF.ui.localCfg({ map: 0, mode: 2, mods: 0, bots: 3, skill: 2, adaptive: false, time: 5 })); FF.step(260); const sim = FF.game.room.sim; for (const q of sim.players) { q.ggl = 1; if (q.alive) sim.loadout(q); } FF.step(30); });
     const gg = await p.evaluate(() => { const g = window.FF.game; return { wi: g.me.wi, name: g.defs[g.me.wi].name, mode: g.cfg.mode, am2: g.me.am2[g.me.wi] }; });
-    c.eq([gg.mode, gg.wi, gg.name], [M.GG, V, 'VOLT-CLUSTER'], 'Gun Game: the first weapon of the ladder');
+    c.eq([gg.mode, gg.wi, gg.name], [M.GG, V, 'VOLT-CLUSTER'], 'Gun Game: the second weapon of the ladder (the BLAST-BLAH comes first now)');
     c.eq(gg.am2, 2, 'with two launcher rounds');
     // use both rounds (looking at the floor so the shell opens at once), skipping the cooldown by waiting it out
     const fireAlt = () => p.evaluate(() => { const FF = window.FF, g = FF.game; g.pitch = -1.2; FF.input.mb = 4; FF.step(6); FF.input.mb = 0; FF.step(6); return [g.me.am2[g.me.wi], g.me.cd2]; });
@@ -147,7 +147,7 @@ try {
     const seen = await p.evaluate((wi) => {
       const FF = window.FF;
       FF.startLocal(FF.ui.localCfg({ map: 0, mode: 2, mods: 0, bots: 7, skill: 3, adaptive: false, time: 5 }));
-      const g = FF.game; let globes = 0, bolts = 0, react = 0;
+      const g = FF.game; for (const q of g.room.sim.players) q.ggl = 1; let globes = 0, bolts = 0, react = 0;
       for (let i = 0; i < 60 * 40; i++) { FF.step(1); for (const q of g.proj.values()) if (q.o !== g.myId && g.defs[q.wi].body === 12) { if (q.glb) { globes++; if (q.trig) react++; } else if (!q.mi) bolts++; } }
       return { globes, bolts, react, err: g.R && g.R.gl ? g.R.gl.getError() : 0 };
     }, V);

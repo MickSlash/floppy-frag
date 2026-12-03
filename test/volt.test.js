@@ -49,8 +49,8 @@ const park = (g, x, y, z, life = 9) => { g.x = x; g.y = y; g.z = z; g.vx = g.vy 
 // ------------------------------------------------------------------ definition and weapon format
 
 test('VOLT-CLUSTER is the 17th built-in: numbers survive the sanitizer and round-trip as a code', () => {
-  assert.equal(WEAPONS.length, 17); assert.equal(V, 16); assert.equal(D.name, 'VOLT-CLUSTER'); assert.equal(D.body, 12); assert.equal(BODIES, 13);
-  assert.equal(PROTO, 7); assert.equal(MAX_WEAPONS, 30);
+  assert.equal(WEAPONS.length, 18); assert.equal(V, 16); assert.equal(D.name, 'VOLT-CLUSTER'); assert.equal(D.body, 12); assert.equal(BODIES, 14);
+  assert.equal(PROTO, 8); assert.equal(MAX_WEAPONS, 30);
   assert.deepEqual(sanitizeWeapon(JSON.parse(JSON.stringify(D))), D, 'fixed point of the sanitizer');
   assert.deepEqual(weaponFromCode(weaponCode(D)), D, 'share code');
   assert.equal(D.mag, 30); assert.equal(D.reload, 2.4); assert.equal(P.k, K.PROJ); assert.equal(P.rate, 8, '480 shots a minute'); assert.equal(P.auto, 1);
@@ -62,16 +62,16 @@ test('VOLT-CLUSTER is the 17th built-in: numbers survive the sanitizer and round
 
 test('weapon format v5: five header bytes and three mode bytes more; v4 codes load with the new fields at zero', () => {
   const b = encodeWeapon(D), name = 2 + b[1];
-  assert.equal(b[0], 5); assert.equal(b.length, name + 19 + 2 * 37);
+  assert.equal(b[0], 6); assert.equal(b.length, name + 23 + 2 * 37);
   assert.deepEqual([...b.subarray(name + 13, name + 18)], [2, 60, 10, 50, 20], 'am2, cd2 x10, en x20, ocT x10, ocB');
   // the same weapon cut back to the v4 layout
-  const modes = b.subarray(name + 19), v4 = new Uint8Array([...b.subarray(0, name + 13), b[name + 18], ...modes.subarray(0, 34), ...modes.subarray(37, 71)]);
+  const modes = b.subarray(name + 23), v4 = new Uint8Array([...b.subarray(0, name + 13), b[name + 22], ...modes.subarray(0, 34), ...modes.subarray(37, 71)]);
   v4[0] = 4;
   const old = decodeWeapon(v4);
   assert.equal(old.name, D.name); assert.equal(old.modes[0].dmg, P.dmg); assert.equal(old.modes[1].rad, G.rad);
   assert.equal(old.am2, 0); assert.equal(old.cd2, 0); assert.equal(old.en, 0); assert.equal(old.ocT, 0); assert.equal(old.modes[1].sub, 0); assert.equal(old.modes[1].cap, 0);
   assert.deepEqual(sanitizeWeapon(old), old);
-  assert.throws(() => decodeWeapon(Uint8Array.from(b, (x, i) => (i ? x : 6))), /version/);
+  assert.throws(() => decodeWeapon(Uint8Array.from(b, (x, i) => (i ? x : 7))), /version/);
   for (let n = 0; n < b.length; n++) assert.throws(() => decodeWeapon(b.subarray(0, n)), `truncated to ${n} bytes`);
 });
 
@@ -468,7 +468,7 @@ test('on the maps, in generated arenas, in the Gun Game ladder and in sandbox lo
   for (let s = 1; s <= 30; s++) if (has(generateArena(s))) n++;
   assert.ok(n >= 3, `generated arenas roll it (${n} of 30)`);
   const gg = new Sim({ map: arena(), mode: M.GG, bots: 0 });
-  assert.equal(gg.ggLevels(), 17); assert.equal(gg.ggWeapon(0), V, 'first step of the ladder');
+  assert.equal(gg.ggLevels(), 18); assert.equal(gg.ggWeapon(1), V, 'second step of the ladder');
   const sb = mk({ mode: M.SAND }), p = sb.add('A');
   sb.go(); assert.ok(p.own >> V & 1); assert.equal(p.am2[V], 2);
   const sv = mk({ mode: M.SURV }), h = sv.add('H');

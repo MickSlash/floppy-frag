@@ -121,14 +121,14 @@ export function floppyParts(hue, mob, team) {
 /** Colours used by a weapon (also by its projectiles, tracers and particles). */
 export function weaponColors(def) {
   // the Redline body (8) carries energy cells in the complementary colour: red hull, cyan plasma
-  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : def.body === 9 ? 25 : def.body === 12 ? 18 : 0)) % 360, 0.95, 0.65) };
+  return { main: hsl(def.hue, 0.72, 0.52), acc: hsl((def.hue + 40) % 360, 0.85, 0.6), glow: hsl((def.hue + (def.body === 8 ? 190 : def.body === 9 ? 25 : def.body === 12 ? 18 : def.body === 13 ? 220 : 0)) % 360, 0.95, 0.65) };
 }
 
 /** Light colour of a two-protocol device for mode 0 / 1 (the second sits 135 degrees round the colour wheel). */
 export const modeCol = (def, mi) => hsl((def.hue + (mi ? 135 : 0)) % 360, 0.95, 0.62);
 
 /** Length from grip to muzzle for each body shape (before size scaling). */
-const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16, 1.12, 0.42, 1.02];
+const MUZZLE = [0.3, 0.62, 0.42, 0.56, 0.86, 0.5, 0.42, 0.46, 0.93, 1.16, 1.12, 0.42, 1.02, 1.08];
 export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
 
 /**
@@ -136,6 +136,16 @@ export const muzzleOf = (def) => MUZZLE[def.body] * def.size;
  * grip at the origin. Built-in and editor-made weapons use exactly the same generator.
  */
 export function weaponMesh(def, lod = 0, part = 0) {
+  if (def.body === 13) return part > (lod ? 2 : 14) ? null : blah(def, lod, part);
+  // any weapon may carry the decorative characters (def.chr): pieces 6-14, or merged into the whole model
+  if (part > 5) return def.chr && !lod ? blah(def, lod, part) : null;
+  const b = bodyMesh(def, lod, part);
+  if (!b || !def.chr || !(part === 0 || (lod && part === 1))) return b;
+  const k = blah(def, lod, -1), o = new Float32Array(b.length + k.length);
+  o.set(b); o.set(k, b.length);
+  return o;
+}
+function bodyMesh(def, lod, part) {
   if (def.body === 8) return part > 2 ? null : redline(def, lod, part);
   if (def.body === 9) return arcx(def, lod, part);
   if (def.body === 12) return part > 4 ? null : volt(def, lod, part);
@@ -424,6 +434,119 @@ function volt(def, lod, part) {
   return m.data();
 }
 
+/** Block letters for writing on models: per letter, rectangles "x y w h" in half cells of a 3x5 grid (base 36). */
+const FONT = { B: '002a28322432203246224222', L: '002a2042', A: '002a402a28222422', H: '002a402a2422', O: '002a402a28222022', R: '002a2842442424223024', M: '002a402a2623', N: '002a402a2424', I: '202a', '!': '24262022', K: '002a242246244024', E: '002a284224322042' };
+/** Write on the plane z of a model, letters h tall. On a negative z the text runs toward -x, so it reads from that side. */
+function word(m, str, x, y, z, h, col) {
+  const u = h / 5, d = z < 0 ? -1 : 1;
+  [...str].forEach((ch, i) => {
+    const f = FONT[ch] || '';
+    for (let j = 0; j < f.length; j += 4) {
+      const [a, b, w, hh] = [0, 1, 2, 3].map((k) => parseInt(f[j + k], 36) / 2 * u), x0 = x + d * (i * 4 * u + a);
+      m.quad([x0, y + b, z], [x0 + d * w, y + b, z], [x0 + d * w, y + b + hh, z], [x0, y + b + hh, z], col);
+    }
+  });
+}
+/** BLAST-BLAH: where its moving pieces hinge (model units): magazine, then neck and shoulders inside the magazine, mascot, tassel, canister. */
+export const BLAH_AT = { mag: [0.17, 0.04], neck: [0, -0.13], armL: [0.072, -0.165], armR: [-0.072, -0.178], face: [0, 0.055], masc: [-0.04, 0.275], tas: [-0.52, 0.15], can: [0.86, 0.13] };
+/** The same hinges for a weapon of any shape that carries the characters (rough: under the body, on top of it). */
+/** The magazine person is built this much bigger than drawn in the numbers above; hinges inside it scale with it. */
+export const KS = 1.35;
+export const chrAt = (def) => (def.body === 13 ? BLAH_AT : { ...BLAH_AT, mag: [0.14, -0.03], masc: [0, 0.1] });
+/**
+ * BLAST-BLAH. Parts: 0 everything at rest, 1 hull, 2 lights, 3 canister, 4 tassel, 6 magazine bust, 7 head,
+ * 8 mouth, 9 eyebrows, 10 / 11 arms, 12 glasses, 13 earrings, 14 mascot (3-14 are built round their own hinge).
+ * lod 1 (other players): part 1 is the whole weapon, simplified. part -1: only the characters, at rest.
+ * The magazine person (6-13) needs def.chr bit 1 and the mascot bit 2; other weapon shapes can carry them too.
+ */
+function blah(def, lod, part) {
+  const c = weaponColors(def), FU = c.main, LIME = hsl((def.hue + 140) % 360, 0.8, 0.55), EM = hsl((def.hue + 200) % 360, 0.7, 0.36), GL = c.glow;
+  const IV = [0.93, 0.87, 0.72], SKIN = [0.97, 0.76, 0.6], BLOND = [1, 0.82, 0.22], PINK = [1, 0.35, 0.65], RED = [0.5, 0.08, 0.12], m = new MB(), s = m4(), P = chrAt(def), own = def.body === 13 && part >= 0;
+  const B = (x0, y0, x1, y1, z, col, e) => m.box(x0, y0, -z, x1 - x0, y1 - y0, z * 2, col, e);
+  // a flat four-sided patch on the plane z, facing outward whichever way its corners were listed
+  const Q = (p, z, col, e) => {
+    if (((p[1][0] - p[0][0]) * (p[3][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[3][0] - p[0][0]) > 0) !== z > 0) p = [p[0], p[3], p[2], p[1]];
+    m.quad(...p.map(([x, y]) => [x, y, z]), col, e);
+  };
+  const R = (x0, y0, x1, y1, z, col, e) => Q([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z, col, e);
+  const all = part <= 0 || (lod && part === 1);
+  // start a piece: at its hinge when it is drawn alone, in place when it is part of the whole model
+  const on = (n, x, y) => { if ((part !== n && !all) || (n < 5 ? !own : !(def.chr & (n > 13 ? 2 : 1)))) return 0; trs(s, part === n ? 0 : x * def.size, part === n ? 0 : y * def.size, 0, 0, 0, 0, def.size * (n > 5 && n < 14 ? KS : 1)); m.at(s); return 1; };
+  const mx = P.mag[0], my = P.mag[1], nx = mx + P.neck[0] * KS, ny = my + P.neck[1] * KS;
+  if (on(1, 0, 0)) {
+    prism(m, [[-0.52, -0.07], [-0.2, 0.02], [-0.2, 0.2], [-0.52, 0.2]], -0.034, 0.034, IV);                              // stock
+    prism(m, [[-0.14, -0.15], [-0.06, -0.17], [0.03, 0.05], [-0.07, 0.05]], -0.03, 0.03, DARK);                          // grip
+    B(-0.2, 0.04, 0.56, 0.2, 0.045, IV);                                                                                // body
+    B(-0.12, 0.2, 0.52, 0.232, 0.03, DARK);                                                                             // top rail
+    B(-0.14, 0.232, 0.06, 0.275, 0.032, LIME);                                                                          // rear block (the mascot's seat)
+    prism(m, [[0.23, 0.3], [0.3, 0.2], [0.46, 0.2], [0.53, 0.3], [0.46, 0.4], [0.3, 0.4]], -0.05, 0.05, LIME);           // hexagonal module
+    B(0.56, 0.07, 0.66, 0.19, 0.04, DARK);                                                                              // neck of the canister
+    B(0.3, -0.05, 0.5, 0.04, 0.047, EM);                                                                                // emerald panel
+    if (!lod) {
+      prism(m, [[-0.52, -0.07], [-0.2, 0.02], [-0.24, 0.05], [-0.5, -0.03]], -0.038, 0.038, LIME);                       // lime edge of the stock
+      B(-0.535, -0.07, -0.52, 0.21, 0.04, DARK);                                                                        // butt plate
+      for (const z of [-0.051, 0.051]) {
+        R(0.29, 0.23, 0.47, 0.37, z, DARK);                                                                             // dark window of the module
+        Q([[0.37, 0.03], [0.42, 0.03], [0.4, 0], [0.44, 0], [0.4, -0.04], [0.41, -0.01], [0.37, -0.01]].filter((_, i) => i < 4), z * 0.93, IV);     // lightning mark
+        for (let i = 0; i < 3; i++) R(0.04 + i * 0.07, 0.205, 0.07 + i * 0.07, 0.227, z * 0.6, LIME);                    // hazard stripes on the rail
+      }
+      B(-0.44, -0.045, -0.21, 0.035, 0.052, IV); word(m, 'ORMONI!', -0.228, -0.022, -0.0525, 0.034, RED);               // the tag
+    }
+  }
+  if (own && (part === 2 || !part)) {
+    on(2, 0, 0);
+    for (const z of [-0.0525, 0.0525]) for (let i = 0; i < 6; i++) { const x = 0.33 + (i % 3) * 0.05 + (i > 2 ? 0 : 0), y = i > 2 ? 0.265 : 0.335; Q([[x - 0.02, y], [x, y - 0.026], [x + 0.02, y], [x, y + 0.026]], z, GL, 1); }   // six lights
+    B(-0.1, 0.24, 0.02, 0.262, 0.0335, GL, 1);                                                                          // rear strip
+    B(0.585, 0.1, 0.635, 0.16, 0.0415, GL, 1);                                                                          // neck light
+  }
+  if (on(3, P.can[0], P.can[1])) {
+    const n = lod ? 6 : 8;
+    m.cyl(0, 0, 0, 0.125, 0.125, 0.44, n, IV, 0, 'x');                                                                  // the oversized canister
+    m.cyl(-0.2, 0, 0, 0.137, 0.137, 0.05, n, LIME, 0, 'x'); m.cyl(0.2, 0, 0, 0.137, 0.137, 0.05, n, FU, 0, 'x');        // collars
+    B(-0.15, -0.075, 0.15, 0.075, 0.128, IV);                                                                           // label panel
+    for (const z of [-0.1292, 0.1292]) {
+      if (lod) { R(-0.09, 0.012, 0.09, 0.05, z, DARK); R(-0.07, -0.05, 0.11, -0.012, z, DARK); }
+      else { word(m, 'BLAH', z < 0 ? 0.1 : -0.1, 0.008, z, 0.052, DARK); word(m, 'BLAH', z < 0 ? 0.075 : -0.075, -0.062, z, 0.052, DARK); }
+    }
+    if (!lod) m.cyl(0.226, 0, 0, 0.085, 0.085, 0.006, 8, DARK, 0, 'x');                                                  // the mouth
+  }
+  if (on(4, P.tas[0], P.tas[1])) {
+    const T = [0.86, 0.74, 0.52];
+    for (let i = 0; i < (lod ? 2 : 4); i++) { const x = -i * 0.035 * (lod ? 2 : 1), w = lod ? 0.06 : 0.032; prism(m, [[x - w, -0.2 - (i % 2) * 0.03], [x - w * 0.2, -0.22 - (i % 2) * 0.03], [0.012, 0], [-0.015, 0.03]], -0.03 + (i % 2) * 0.01, 0.03 - (i % 2) * 0.012, i % 2 ? mul(T, 0.88) : T); }   // the tuft of hair on the stock
+  }
+  if (on(14, P.masc[0], P.masc[1])) {
+    m.cbox(0, 0.03, 0, 0.065, 0.06, 0.055, WHITE);                                                                      // mascot: body
+    m.cbox(0, 0.095, 0, 0.085, 0.07, 0.065, WHITE);                                                                     // head
+    R(-0.04, 0.09, 0.04, 0.115, -0.034, DARK);                                                                          // sunglasses
+    if (!lod) {
+      for (const x of [-0.028, 0.028]) m.cbox(x, 0.15, 0, 0.022, 0.045, 0.02, x < 0 ? PINK : WHITE);                     // ears
+      m.cbox(-0.05, 0.075, -0.01, 0.022, 0.07, 0.022, WHITE); m.cbox(-0.05, 0.135, -0.01, 0.012, 0.055, 0.012, PINK);   // the raised arm and its one finger
+    }
+  }
+  if (on(6, mx, my)) {
+    B(-0.08, -0.25, 0.08, -0.13, 0.042, FU);                                                                            // magazine: the bust
+    R(-0.05, -0.145, 0.05, -0.128, -0.043, WHITE, 0.3);                                                                 // pearls
+    if (!lod) { B(-0.065, -0.29, 0.065, -0.25, 0.046, IV); word(m, 'KAREN', 0.052, -0.282, -0.0465, 0.024, DARK); }     // name plate
+  }
+  if (on(7, nx, ny)) {
+    m.cbox(0, 0.06, 0, 0.11, 0.115, 0.085, SKIN);                                                                       // head
+    m.cbox(0, 0.13, 0.004, 0.15, 0.045, 0.105, BLOND);                                                                  // hair: the top...
+    if (!lod) for (const x of [-0.065, 0.065]) m.cbox(x, 0.06, 0.008, 0.035, 0.12, 0.1, mul(BLOND, 0.92));               // ...and the two geometric sides
+  }
+  const F = P.face[1];
+  if (on(8, nx, ny + 0.03 * KS)) Q([[-0.024, 0.008], [0.024, 0.008], [0.018, -0.012], [-0.018, -0.012]], -0.0432, RED);       // mouth (stretched when it opens)
+  if (!lod && on(9, nx, ny + (F + 0.045) * KS)) for (const d of [-1, 1]) Q([[d * 0.008, -0.006], [d * 0.05, 0.012], [d * 0.05, 0.024], [d * 0.008, 0.006]], -0.0445, mul(BLOND, 0.55));   // angry eyebrows
+  if (!lod) for (const [n, d, q] of [[10, 1, P.armL], [11, -1, P.armR]]) if (on(n, mx + q[0] * KS, my + q[1] * KS)) {
+    m.box(d > 0 ? -0.12 : 0, -0.02, -0.075, 0.12, 0.04, 0.035, mul(FU, 0.85)); m.box(d > 0 ? -0.15 : 0.12, -0.018, -0.073, 0.03, 0.036, 0.03, SKIN);   // an arm folded across the chest, and its hand
+  }
+  if (on(12, nx, ny + (F + 0.012) * KS)) for (const d of [-1, 1]) {
+    Q([[d * 0.006, -0.02], [d * 0.05, -0.02], [d * 0.066, 0.024], [d * 0.006, 0.008]], -0.0445, PINK, 0.2);              // pointed pink glasses
+    if (!lod) Q([[d * 0.013, -0.014], [d * 0.044, -0.014], [d * 0.05, 0.006], [d * 0.013, 0.002]], -0.0452, [0.25, 0.05, 0.2]);
+  }
+  if (!lod && on(13, nx, ny + 0.045 * KS)) for (const x of [-0.088, 0.088]) for (const z of [-0.012, 0.012]) Q([[x - 0.014, -0.02], [x, -0.04], [x + 0.014, -0.02], [x, 0]], z, [1, 0.72, 0.12], 0.3);   // gold earrings
+  return m.data();
+}
+
 /** Seven-segment patterns (bit 0 = top, then clockwise, bit 6 = middle) for the Data Bomb display. */
 const SEG = { 0: 63, 1: 6, 2: 91, 3: 79, 4: 102, 5: 109, 6: 125, 7: 7, 8: 127, 9: 111, E: 121, R: 80, B: 124, U: 62, G: 61 };
 /** One display character, 0.6 wide and 1 tall, in the X-Y plane; white, so the draw call can tint it. */
@@ -485,6 +608,10 @@ export function projMesh(ps, def, mi) {
     case 7: m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'x'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, main, 1, 'y'); m.cyl(0, 0, 0, 0.5, 0, 1, 4, glow, 1, 'z'); break;
     case 8: spike(m, main, glow); break;
     case 9: bomb(m, 0, modeCol(def, mi)); break;
+    // a sound wave: three rings, the widest in front
+    case 10: for (let i = 0; i < 3; i++) m.cyl(i * 0.4 - 0.4, 0, 0, 0.2 + i * 0.2, 0.3 + i * 0.2, 0.07, 6, i % 2 ? main : glow, 1, 'x'); break;
+    // a Mini-Karen: an angry little face (bright eyes, frown, open mouth), white so the draw call colours it
+    case 11: m.ball(0, 0, 0, 0.5, 0.5, 0.5, [0.85, 0.85, 0.85], 0.5, 6); for (const d of [-1, 1]) { m.quad([d * 0.08, 0.02, -0.5], [d * 0.3, 0.2, -0.47], [d * 0.3, 0.02, -0.47], [d * 0.08, -0.06, -0.5], [2, 2, 2], 1); m.cbox(d * 0.28, 0.42, 0, 0.3, 0.14, 0.5, [1, 0.85, 0.3], 0.4); } m.cbox(0, -0.24, -0.42, 0.3, 0.14, 0.12, [0.1, 0, 0.05]); break;
     default: m.ball(0, 0, 0, 0.5, 0.5, 0.5, main, 0.7, 6);
   }
   return m.data();

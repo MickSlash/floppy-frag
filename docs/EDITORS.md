@@ -65,7 +65,7 @@ No drag handles for resizing (steppers and keys only). Jump pads are always 0.2 
 A weapon is a set of numbers and switches; behaviours are combined, never programmed.
 
 ### What can be changed
-- **Looks**: name, colour, one of 13 body shapes (including the Redline rifle, the ARC-X arc crossbow, the SPIKE-X launcher, the Data Bomb device and the Volt rifle), size, 12 optional parts (scope, stock, magazine,
+- **Looks**: name, colour, one of 14 body shapes (including the Redline rifle, the ARC-X arc crossbow, the SPIKE-X launcher, the Data Bomb device, the Volt rifle and the sonic rifle), optional characters (a living magazine, a mascot, a voice), size, 12 optional parts (scope, stock, magazine,
   drum, fins, tanks, muzzle ring, antenna, coils, stripe, spike, duck mascot). The 3D preview
   rotates by itself or by dragging.
 - **Ammo**: clip size, spare ammo (0 = endless), reload time.
@@ -88,7 +88,9 @@ A weapon is a set of numbers and switches; behaviours are combined, never progra
   rounds and cooldown**, and the weapon can have a **core that fills with hits** (energy per damage point, Overcharge
   duration and damage bonus).
   The full lists of components are in [WEAPONS.md](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-4)
-  and [further down there](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-5).
+  [further down there](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-5) and, for the gauge that waits for the
+  special button, the rate bonus, the energy per kill and the characters, in
+  [format 6](WEAPONS.md#components-added-to-the-weapon-schema-weapon-format-6).
 - **Sound**: tone, start pitch, end pitch, length, noise, with a Listen button.
 
 ### Power budget

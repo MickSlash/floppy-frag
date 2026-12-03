@@ -372,6 +372,8 @@ export function botThink(sim, p) {
     cmd.s = Math.round((-mx * sy + mz * cy) * 127);
   }
   if (lobNow) cmd.b |= B.ALT;
+  // a full gauge that waits for the button (Manager Meltdown): one clean press as soon as there is somebody to shoot at
+  if (def.ocM && p.en >= 100 && p.oc <= 0 && s >= 1 && tgt && b.vis) cmd.b = p.fh & 2 ? cmd.b & ~B.ALT : cmd.b | B.ALT;
   if (wantJump) cmd.b |= B.JUMP;
   if (sprint || (!tgt && b.goalKind !== 5 && s >= 1)) cmd.b |= B.SPRINT;
   return cmd;

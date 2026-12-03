@@ -268,7 +268,7 @@ export class UI {
         this.row('cr_col', h('input', { type: 'color', value: set.cross.col, oninput: (e) => { set.cross.col = e.target.value; app.saveSet(); } }))),
       sec('s_hear',
         this.range(set.vol, 'master', 0, 1, 0.05, 'v_master', vol), this.range(set.vol, 'sfx', 0, 1, 0.05, 'v_sfx', vol), this.range(set.vol, 'music', 0, 1, 0.05, 'v_music', vol),
-        this.check(set, 'sndVis', 'sndvis')),
+        this.check(set, 'sndVis', 'sndvis'), this.select(set, 'quips', [[0, 'q0'], [1, 'q1'], [2, 'q2']], 'quips')),
       sec('s_gfx',
         this.select(set, 'gfx', [[0, 'g0'], [1, 'g1'], [2, 'g2']], 'gfx'), this.check(set, 'dynRes', 'dynres'), this.check(set, 'power', 'power'), this.check(set, 'diag', 'diag'),
         fs ? this.btn('fullscreen', () => { const d = document; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else { const p = fs.call(d.documentElement); if (p && p.catch) p.catch(() => {}); } })

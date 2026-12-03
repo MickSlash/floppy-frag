@@ -15,14 +15,14 @@ const BUDGET = 420;   // "power budget" of sanMode() in weapons.js
 const power = (m) => (m.dmg * m.n + m.combo) * (m.chg ? Math.min(m.rate, 1 / m.chg) : m.rate) * (m.flags & F.HOOK ? 1 : 1 + m.rad / 3) * (1 + 0.45 * m.chain) * (m.pc ? 1.25 : 1) * (1 + m.dur / 8) / m.cost * (m.k === K.BEAM ? 1.6 : 1);
 const RANGES = {
   k: [0, 4], dmg: [0, 250], rate: [0.2, 25], spread: [0, 25], n: [1, 12], spd: [2, 250], grav: [0, 3], bnc: [0, 10], rad: [0, 10], knock: [-30, 30],
-  self: [0, 30], life: [0.2, 20], cost: [1, 20], auto: [0, 1], flags: [0, 255], ps: [0, 9], psz: [0.1, 4], head: [1, 4], rec: [0, 10], fx: [0, 8],
+  self: [0, 30], life: [0.2, 20], cost: [1, 20], auto: [0, 1], flags: [0, 255], ps: [0, 11], psz: [0.1, 4], head: [1, 4], rec: [0, 10], fx: [0, 8],
   sw: [0, 4], sf0: [3, 250], sf1: [1, 250], sd: [0.03, 1.5], sn: [0, 1], chg: [0, 3], chain: [0, 3], pc: [0, 1],
   pull: [0, 40], combo: [0, 150], ck: [0, 20], al: [0, 1], dur: [0, 8], bug: [0, 50], sub: [0, 8], cap: [0, 250], cr: [0, 6],
 };
 function assertValidWeapon(d, what = 'weapon') {
   assert.equal(typeof d.name, 'string'); assert.ok(d.name.length >= 1 && d.name.length <= 20, `${what}: name length`);
   const inR = (v, lo, hi, k) => assert.ok(typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi, `${what}: ${k}=${v} not in [${lo}, ${hi}]`);
-  inR(d.hue, 0, 359, 'hue'); inR(d.body, 0, 12, 'body'); inR(d.am2, 0, 9, 'am2'); inR(d.cd2, 0, 20, 'cd2'); inR(d.en, 0, 5, 'en'); inR(d.ocT, 0, 10, 'ocT'); inR(d.ocB, 0, 50, 'ocB'); inR(d.heat, 0, 50, 'heat'); inR(d.cool, 5, 100, 'cool'); inR(d.size, 0.5, 1.8, 'size'); inR(d.parts, 0, 4095, 'parts');
+  inR(d.hue, 0, 359, 'hue'); inR(d.body, 0, 13, 'body'); inR(d.ocR, 0, 50, 'ocR'); inR(d.enK, 0, 50, 'enK'); inR(d.chr, 0, 7, 'chr'); inR(d.ocM, 0, 1, 'ocM'); inR(d.am2, 0, 9, 'am2'); inR(d.cd2, 0, 20, 'cd2'); inR(d.en, 0, 5, 'en'); inR(d.ocT, 0, 10, 'ocT'); inR(d.ocB, 0, 50, 'ocB'); inR(d.heat, 0, 50, 'heat'); inR(d.cool, 5, 100, 'cool'); inR(d.size, 0.5, 1.8, 'size'); inR(d.parts, 0, 4095, 'parts');
   inR(d.mag, 1, 200, 'mag'); inR(d.res, 0, 999, 'res'); inR(d.reload, 0.2, 6, 'reload');
   for (const k of ['hue', 'body', 'parts', 'mag', 'res']) assert.ok(Number.isInteger(d[k]), `${what}: ${k} is an integer`);
   assert.equal(d.modes.length, 2);
@@ -40,15 +40,15 @@ function assertValidWeapon(d, what = 'weapon') {
 
 // ------------------------------------------------------------------ schema, sanitiser, codes
 
-test('all 17 built-in weapons are valid and are fixed points of sanitizeWeapon', () => {
-  assert.equal(WEAPONS.length, 17);
-  assert.equal(Object.keys(WI).length, 17);
+test('all 18 built-in weapons are valid and are fixed points of sanitizeWeapon', () => {
+  assert.equal(WEAPONS.length, 18);
+  assert.equal(Object.keys(WI).length, 18);
   WEAPONS.forEach((d, i) => {
     assertValidWeapon(d, d.name);
     assert.deepEqual(sanitizeWeapon(d), d, `${i} ${d.name}`);
     assert.deepEqual(sanitizeWeapon(JSON.parse(JSON.stringify(d))), d, `${d.name} survives JSON`);
   });
-  assert.equal(new Set(WEAPONS.map((d) => d.name)).size, 17, 'unique names');
+  assert.equal(new Set(WEAPONS.map((d) => d.name)).size, 18, 'unique names');
 });
 
 test('weapon codes round-trip exactly for built-ins and 200 random weapons', () => {
@@ -160,9 +160,9 @@ test('truncated and garbage weapon codes throw (and never hang)', () => {
     for (let n = 0; n < code.length - 1; n++) assert.throws(() => weaponFromCode(code.slice(0, n)), `code truncated to ${n} chars`);
     // trailing garbage after a complete weapon is tolerated, the weapon is unchanged
     assert.deepEqual(weaponFromCode(code + 'AAAA'), d);
-    const v2 = bytes.slice(); v2[0] = 6;
+    const v2 = bytes.slice(); v2[0] = 7;
     assert.throws(() => decodeWeapon(v2), /version/);
-    const modesAt = 1 + 1 + bytes[1] + 2 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 1 + 5;
+    const modesAt = 1 + 1 + bytes[1] + 2 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 1 + 9;
     assert.ok(bytes[modesAt] === 1 || bytes[modesAt] === 2, 'located the mode-count byte');
     for (const bad of [0, 3, 255]) { const b = bytes.slice(); b[modesAt] = bad; assert.throws(() => decodeWeapon(b), /mode count/); }
   }
@@ -193,10 +193,10 @@ test('truncated and garbage weapon codes throw (and never hang)', () => {
 
 test('weapon binary layout matches docs/PROTOCOL.md expectations (fixed size, version byte first)', () => {
   const b = encodeWeapon(WEAPONS[1]);
-  assert.equal(b[0], 5, 'version');
+  assert.equal(b[0], 6, 'version');
   assert.equal(b[1], 'Rattler'.length);
-  assert.equal(b.length, 1 + 1 + 7 + 2 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 1 + 5 + 1 + 2 * 37, 'header (with heat + cool + tog + five special-fire / overcharge bytes) + two 37-byte modes');
-  assert.equal(encodeWeapon(sanitizeWeapon({ name: 'One', modes: [{}] })).length, 1 + 1 + 3 + 19 + 37, 'single-mode weapon');
+  assert.equal(b.length, 1 + 1 + 7 + 2 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 1 + 9 + 1 + 2 * 37, 'header (with heat + cool + tog + nine special-fire / special-mode / character bytes) + two 37-byte modes');
+  assert.equal(encodeWeapon(sanitizeWeapon({ name: 'One', modes: [{}] })).length, 1 + 1 + 3 + 23 + 37, 'single-mode weapon');
 });
 
 test('balance sanity: built-ins stay inside the power budget and no weapon is best at every range', () => {

@@ -13,14 +13,14 @@ export const F = { HOMING: 1, STICKY: 2, PULL: 4, PROX: 8, NOIMPACT: 16, HOOK: 3
 export const PS = { BALL: 0, ROCKET: 1, NADE: 2, DUCK: 3, PLASMA: 4, DISC: 5, VORTEX: 6, STAR: 7, SPIKE: 8, BOMB: 9 };
 /** Damage multiplier of a perfect charge. */
 export const PERFECT_BONUS = 1.25;
-export const BODIES = 13, PARTS = 12, FXS = 9;
+export const BODIES = 14, PARTS = 12, FXS = 9;
 
 // Per-mode numeric fields: [key, min, max, wire scale, default]. Wire value = round(v * scale) in one byte.
 const MF = [
   ['k', 0, 4, 1, 0], ['dmg', 0, 250, 1, 10], ['rate', 0.2, 25, 10, 2], ['spread', 0, 25, 10, 1],
   ['n', 1, 12, 1, 1], ['spd', 2, 250, 1, 40], ['grav', 0, 3, 20, 0], ['bnc', 0, 10, 1, 0],
   ['rad', 0, 10, 10, 0], ['knock', -30, 30, 2, 0], ['self', 0, 30, 2, 0], ['life', 0.2, 20, 10, 4],
-  ['cost', 1, 20, 1, 1], ['auto', 0, 1, 1, 1], ['flags', 0, 255, 1, 0], ['ps', 0, 9, 1, 0],
+  ['cost', 1, 20, 1, 1], ['auto', 0, 1, 1, 1], ['flags', 0, 255, 1, 0], ['ps', 0, 11, 1, 0],
   ['psz', 0.1, 4, 20, 0.3], ['head', 1, 4, 10, 1.5], ['rec', 0, 10, 10, 1], ['fx', 0, FXS - 1, 1, 0],
   // procedural sound: waveform, start/end pitch (x10 Hz), duration, noise mix
   ['sw', 0, 4, 1, 1], ['sf0', 3, 250, 1, 60], ['sf1', 1, 250, 1, 10], ['sd', 0.03, 1.5, 100, 0.15], ['sn', 0, 1, 100, 0.3],
@@ -94,6 +94,9 @@ export function sanitizeWeapon(o) {
   const am2 = m1 && m1.k !== K.ZOOM && !m1.chg && !tog ? Math.round(num(o.am2, 0, 9, 0)) : 0;
   // en: Overcharge energy (%) gained per point of damage dealt; ocT seconds of Overcharge; ocB its damage bonus (%) on the main fire
   const en = Math.round(num(o.en, 0, 5, 0) * 20) / 20, ocT = en ? Math.round(num(o.ocT, 0, 10, 0) * 10) / 10 : 0;
+  // ocM: 1 = a full gauge waits for the special button (which then starts the mode instead of firing); ocR: fire-rate
+  // bonus (%) of the main fire while it lasts; enK: energy (%) per kill, half for an assist; chr: decorative
+  // character bits (1 = living magazine, 2 = mascot on top, 4 = it talks: voice and speech bubbles)
   return {
     name: cleanName(o.name, 20) || 'Thing',
     hue: Math.round(num(o.hue, 0, 359, 200)),
@@ -110,17 +113,19 @@ export function sanitizeWeapon(o) {
     tog,
     am2, cd2: am2 ? Math.round(num(o.cd2, 0, 20, 0) * 10) / 10 : 0,
     en: ocT ? en : 0, ocT, ocB: ocT ? Math.round(num(o.ocB, 0, 50, 0)) : 0,
+    ocM: ocT && am2 && o.ocM ? 1 : 0, ocR: ocT ? Math.round(num(o.ocR, 0, 50, 0)) : 0, enK: ocT ? Math.round(num(o.enK, 0, 50, 0)) : 0,
+    chr: num(o.chr, 0, 7, 0) | 0,
     modes: [m0, m1],
   };
 }
 
-const VER = 5;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge), v3 (no hook / glitch), v4 (no globes / overcharge)
+const VER = 6;                                    // older codes still load: v1 (no charge / heat), v2 (no chain / perfect charge), v3 (no hook / glitch), v4 (no globes / overcharge), v5 (no manual special mode / character)
 const SINCE = { chg: 2, chain: 3, pc: 3, pull: 4, combo: 4, ck: 4, al: 4, dur: 4, bug: 4, sub: 5, cap: 5, cr: 5 };        // weapon format version that introduced each mode field
 export function encodeWeapon(d) {
   d = sanitizeWeapon(d);
   const w = new Writer(96);
   w.u8(VER).str(d.name).u16(d.hue).u8(d.body).u8(Math.round(d.size * 20)).u16(d.parts).u8(d.mag).u16(d.res).u8(Math.round(d.reload * 10));
-  w.u8(Math.round(d.heat * 2)).u8(d.cool).u8(d.tog).u8(d.am2).u8(Math.round(d.cd2 * 10)).u8(Math.round(d.en * 20)).u8(Math.round(d.ocT * 10)).u8(d.ocB);
+  w.u8(Math.round(d.heat * 2)).u8(d.cool).u8(d.tog).u8(d.am2).u8(Math.round(d.cd2 * 10)).u8(Math.round(d.en * 20)).u8(Math.round(d.ocT * 10)).u8(d.ocB).u8(d.ocM).u8(d.ocR).u8(d.enK).u8(d.chr);
   w.u8(d.modes[1] ? 2 : 1);
   for (const m of d.modes) if (m) for (const [k, , , sc] of MF) w.u8(Math.round(m[k] * sc));
   return w.out();
@@ -134,6 +139,7 @@ export function decodeWeapon(u8) {
   if (ver > 1) { d.heat = r.u8() / 2; d.cool = r.u8(); }
   if (ver > 3) d.tog = r.u8();
   if (ver > 4) { d.am2 = r.u8(); d.cd2 = r.u8() / 10; d.en = r.u8() / 20; d.ocT = r.u8() / 10; d.ocB = r.u8(); }
+  if (ver > 5) { d.ocM = r.u8(); d.ocR = r.u8(); d.enK = r.u8(); d.chr = r.u8(); }
   const n = r.u8();
   if (n < 1 || n > 2) throw new Error('bad mode count');
   for (let i = 0; i < n; i++) {
@@ -232,9 +238,16 @@ export const WEAPONS = [
     { k: 1, dmg: 17, rate: 8, spread: 1, spd: 85, life: 1.2, ps: 4, psz: 0.18, rec: 0.7, sw: 3, sf0: 96, sf1: 44, sd: 0.08, sn: 0.08, fx: 2 },
     { k: 1, dmg: 30, rate: 0.5, spd: 24, grav: 1, life: 1.6, rad: 2.6, knock: 4, sub: 6, cap: 90, cr: 4.5, dur: 1, ps: 4, psz: 0.36, rec: 3, auto: 0, sw: 1, sf0: 22, sf1: 60, sd: 0.22, sn: 0.15, fx: 8 },
     { am2: 2, cd2: 6, en: 0.5, ocT: 5, ocB: 20 }),
+  // 17 BLAST-BLAH "Karen's Wrath": a sonic rifle fed by complaints. Fast waves at short and medium range; alt lobs a
+  //    shell that opens into six bouncing Mini-Karens (at most 90 damage per victim). Hits, kills and assists fill the
+  //    Rage Meter; when it is full the special button calls the manager: six seconds of faster fire (Manager Meltdown).
+  W('BLAST-BLAH', 320, 13, 1, 0, 36, 144, 2.6,
+    { k: 1, dmg: 13, rate: 10, spread: 2.2, spd: 70, life: 0.9, ps: 10, psz: 0.3, rec: 0.5, sw: 2, sf0: 52, sf1: 30, sd: 0.07, sn: 0.1, fx: 2 },
+    { k: 1, dmg: 28, rate: 0.5, spd: 23, grav: 1, life: 1.6, rad: 2.6, knock: 4, sub: 6, cap: 90, dur: 1.1, ps: 11, psz: 0.4, rec: 3, auto: 0, sw: 1, sf0: 24, sf1: 50, sd: 0.2, sn: 0.15, fx: 8 },
+    { am2: 2, cd2: 7, en: 0.3, ocT: 6, ocM: 1, ocR: 25, enK: 12, chr: 7 }),
 ];
 export const GLOBE_GAP = 0.12;      // seconds between the fuses of two globes of one shot
-export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13, SPIKEX: 14, BOMB: 15, VOLT: 16 };
+export const WI = { PISTOL: 0, RIFLE: 1, SMG: 2, SHOTGUN: 3, SNIPER: 4, ROCKET: 5, NADE: 6, RAIL: 7, PLASMA: 8, GRAV: 9, BOUNCE: 10, DUCK: 11, REDLINE: 12, ARCX: 13, SPIKEX: 14, BOMB: 15, VOLT: 16, BLAH: 17 };
 
 const SYL = ['Zap', 'Bonk', 'Fizz', 'Wob', 'Plop', 'Zing', 'Mega', 'Snug', 'Blorp', 'Hyper', 'Tiny', 'Disco', 'Turbo', 'Soggy', 'Kazoo'];
 const NOUN = ['inator', ' Blaster', ' Flinger', ' Noodle', ' Tickler', ' Popper', ' Whacker', ' Tooter', ' 3000', ' Spitter', ' Yeeter'];
@@ -307,7 +320,7 @@ export const HEAT_OK = 45;
  * One tick of weapon handling (switching, reloading, charging, heat, firing). Shared by server and
  * client prediction. Callback: fire(mode, charge 0..1) when a shot leaves the barrel,
  * fire(-1) reload started, fire(-2) weapon overheated, fire(-3) weapon cooled down and usable again,
- * fire(-4) the other mode was selected.
+ * fire(-4) the other mode was selected, fire(-5) the special mode was started by hand.
  * inf: unlimited reserve ammo (instagib, training, sandbox).
  */
 export function wepStep(p, cmd, dt, defs, fire, inf) {
@@ -352,7 +365,7 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
   const ready = p.cd <= 0 && p.sw <= 0 && p.rl <= 0 && !(p.oh && d.heat) && !p.tb;
   const shoot = (m, mode, k) => {
     p.mag[i] -= m.cost;
-    p.cd = 1 / m.rate;
+    p.cd = 1 / m.rate / (!mode && p.oc > 0 ? 1 + d.ocR / 100 : 1);     // a running special mode may quicken the main fire
     if (d.heat) {
       p.heat += d.heat * m.cost * (m.chg ? 0.5 + 0.5 * k : 1);
       p.hcd = 0.35;
@@ -380,7 +393,9 @@ export function wepStep(p, cmd, dt, defs, fire, inf) {
     // special fire with its own rounds and cooldown: one press, one shot. A press that comes between two shots of the
     // primary (fh bit 8: "press pending") goes off as soon as the weapon is ready, even if the button has been let go by then.
     // The launcher is a separate module: it also works while the magazine is being changed or the weapon is venting.
-    if (p.cd2 <= 0 && (inf || p.am2[i] > 0) && p.sw <= 0 && !p.tb) {
+    // ...unless the gauge is full and waiting: then the press starts the special mode and nothing is launched
+    if (d.ocM && p.en >= 100 && p.oc <= 0) { if (!(p.fh & 2)) { p.en = 0; p.oc = d.ocT; fire(-5); } }
+    else if (p.cd2 <= 0 && (inf || p.am2[i] > 0) && p.sw <= 0 && !p.tb) {
       if (p.cd <= 0) { if (!inf) p.am2[i]--; p.cd2 = d.cd2; p.cd = Math.max(p.cd, 0.3); fire(1, 1); }
       else pend = 8;
     }

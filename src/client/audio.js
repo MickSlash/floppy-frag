@@ -5,6 +5,7 @@ import { rng, clamp } from '../shared/util.js';
 
 const WAVES = ['sine', 'square', 'sawtooth', 'triangle'];
 
+const VOWELS = [[850, 1300], [450, 2100], [320, 2500], [520, 950], [650, 1700]];   // first and second formant of five rough vowels
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -73,7 +74,9 @@ export class Sound {
       osc.frequency.setValueAtTime(Math.max(20, o.f0), t);
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t + d);
       env(g, v * (1 - n * 0.7) * (o.w === 1 || o.w === 2 ? 0.5 : 1));
-      osc.connect(g); g.connect(dst);
+      // fm: a resonant band (a vowel formant) between the oscillator and the output
+      if (o.fm) { const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = o.fm; f.Q.value = 7; osc.connect(f); f.connect(g); } else osc.connect(g);
+      g.connect(dst);
       osc.start(t); osc.stop(t + d + 0.02);
     }
     if (n > 0 || o.w === 4) {
@@ -85,6 +88,17 @@ export class Sound {
       env(g, v * (o.w === 4 ? 1 : n));
       src.connect(f); f.connect(g); g.connect(dst);
       src.start(t, Math.random()); src.stop(t + d + 0.02);
+    }
+  }
+  /**
+   * A caricature voice with no words: n syllables, each a buzzing tone through two vowel formants, the pitch
+   * jumping about and rising at the end like a complaint. k: pitch factor (above 1 = shriller).
+   */
+  voice(n, pos, v = 0.4, k = 1) {
+    for (let i = 0; i < n; i++) {
+      const [a, b] = VOWELS[(Math.random() * VOWELS.length) | 0], f = (330 + Math.random() * 170 + (i === n - 1 ? 140 : 0)) * k, t = i * 0.115;
+      this.tone({ w: 2, f0: f, f1: f * (i === n - 1 ? 1.25 : 0.9), d: 0.1, v: v * 2.2, fm: a, t }, pos);
+      this.tone({ w: 2, f0: f, f1: f * (i === n - 1 ? 1.25 : 0.9), d: 0.1, v: v * 1.5, fm: b, t }, pos);
     }
   }
   /** Weapon fire sound from the weapon's own sound parameters. */
@@ -141,6 +155,9 @@ export class Sound {
       case 'split': T({ w: 4, f0: 1800, f1: 600, d: 0.12, v: 0.4, bp: 1 }); for (let i = 0; i < 3; i++) T({ w: 3, f0: 1200 + i * 300, f1: 900 + i * 300, d: 0.05, v: 0.18, t: i * 0.03 }); break;
       case 'pop': { const f = k ? 196 * Math.pow(1.122, Math.min(9, k)) : 98; T({ w: k ? 3 : 0, f0: f * 2, f1: f, d: k ? 0.14 : 0.3, v: k ? 0.3 : 0.55 }); T({ w: 4, f0: k ? 900 : 300, f1: 40, d: k ? 0.12 : 0.3, v: k ? 0.3 : 0.6 }); break; }
       case 'chain': { const f = 523 * Math.pow(1.122, Math.min(12, k * 2 - 2)); T({ w: 3, f0: f, f1: f, d: 0.16, v: 0.32 }); T({ w: 0, f0: f * 2, f1: f * 2, d: 0.22, v: 0.2, t: 0.03 }); break; }
+      case 'mgr': for (let i = 0; i < 4; i++) T({ w: 1, f0: 500 + i * 180, f1: 900 + i * 220, d: 0.16, v: 0.22, t: i * 0.09 }); T({ w: 2, f0: 90, f1: 520, d: 0.6, v: 0.25 }); break;   // Manager Meltdown: a siren climbing
+      case 'squeak': T({ w: 3, f0: 1500 * k, f1: 2300 * k, d: 0.06, v: 0.14 }); T({ w: 3, f0: 2300 * k, f1: 1700 * k, d: 0.05, v: 0.12, t: 0.06 }); break;   // the mascot
+      case 'grab': T({ w: 4, f0: 300, f1: 700, d: 0.08, v: 0.3, bp: 1 }); T({ w: 0, f0: 200, f1: 90, d: 0.12, v: 0.3, t: 0.05 }); break;                    // a magazine that does not want to come out
       case 'ocon': [392, 523, 659, 784, 1047].forEach((f, i) => T({ w: 1, f0: f, f1: f * 1.02, d: 0.12, v: 0.22, t: i * 0.05 })); T({ w: 2, f0: 110, f1: 440, d: 0.45, v: 0.25 }); break;
       case 'ocoff': T({ w: 2, f0: 440, f1: 90, d: 0.4, v: 0.22 }); T({ w: 3, f0: 660, f1: 330, d: 0.15, v: 0.15, t: 0.1 }); break;
       case 'beep': T({ w: 1, f0: 880 * k, f1: 880 * k, d: 0.05, v: 0.22 }); break;

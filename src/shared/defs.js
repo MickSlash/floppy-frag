@@ -2,9 +2,9 @@
 
 export const TICK = 60;            // simulation ticks per second
 export const DT = 1 / TICK;
-export const PROTO = 7;            // protocol version (bump on wire changes)
+export const PROTO = 8;            // protocol version (bump on wire changes)
 export const MAX_PLAYERS = 16;
-export const MAX_WEAPONS = 30;     // per room: 17 built-in + up to 12 custom (and one spare)
+export const MAX_WEAPONS = 30;     // per room: 18 built-in + up to 12 custom
 
 /** Map item types. Item = [type, x, y, z, sx, sy, sz, rot, col, arg] (min corner + size, 0.5 m grid). */
 export const T = { BOX: 0, RAMP: 1, PAD: 2, TELE: 3, SPAWN: 4, PICK: 5, LIGHT: 6, HAZ: 7, HILL: 8, DOOR: 9, DECO: 10 };

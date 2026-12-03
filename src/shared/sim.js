@@ -79,7 +79,7 @@ export class Sim {
       id, name, team: 0, bot: null, mob: 0, hue: o.hue != null ? o.hue : (id * 67 + 20) % 360,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: false, crouch: 0, coy: 0, tcd: 0, yaw: 0, pitch: 0, fx: 0, land: 0,
       alive: false, hp: 0, armor: 0, prot: 0, respawn: 0.1, score: 0, kills: 0, deaths: 0, streak: 0, multi: 0, multiT: 0,
-      lastBy: -1, lastByT: 0, nemesis: -1, assist: o.assist | 0, ggl: 0, hurtT: 0, hazT: 0, ping: 0, lag: 0, credit: 8,
+      lastBy: -1, lastByT: 0, as: -1, nemesis: -1, assist: o.assist | 0, ggl: 0, hurtT: 0, hazT: 0, ping: 0, lag: 0, credit: 8,
       gl: 0, hkT: 0, dtT: 0, hist: new Float32Array(HIST * 3), cmd: { b: 0, f: 0, s: 0, yaw: 0, pitch: 0, w: 255 }, ammoDirty: true, away: 0,
     };
     initWeapons(p);
@@ -144,7 +144,7 @@ export class Sim {
     p.alive = true; p.hp = p.mob ? Math.min(150, 50 + this.wave * 10) : 100; p.armor = 0; p.crouch = 0; p.tcd = 0;
     p.prot = p.mob || this.cfg.training ? 0 : p.assist >= 2 ? 3 : 2;
     p.gl = 0; p.hkT = 0;
-    p.hurtT = 0; p.hazT = 0; p.lastByT = 0;     // a new life: old attackers get no credit for later falls
+    p.hurtT = 0; p.hazT = 0; p.lastByT = 0; p.as = -1;     // a new life: old attackers get no credit for later falls
     this.loadout(p);
     for (let i = 0; i < HIST; i++) { p.hist[i * 3] = p.x; p.hist[i * 3 + 1] = p.y; p.hist[i * 3 + 2] = p.z; }
     this.ev.push([E.SPAWN, p.id, best.rot]);
@@ -190,7 +190,7 @@ export class Sim {
     if (p.prot > 0) { p.prot -= DT; if (cmd.b & (B.FIRE | B.ALT)) p.prot = 0; }
     const c = this.phase === PHASE.WARM ? { ...cmd, b: cmd.b & ~(B.FIRE | B.ALT) } : cmd;
     const before = p.mag[p.wi], wi = p.wi;
-    wepStep(p, c, DT, this.defs, (mi, k) => { if (mi >= 0) this.shoot(p, mi, k); else if (mi === -2) this.ev.push([E.VENT, p.id]); }, this.inf);
+    wepStep(p, c, DT, this.defs, (mi, k) => { if (mi >= 0) this.shoot(p, mi, k); else if (mi === -2) this.ev.push([E.VENT, p.id]); else if (mi === -5) this.ev.push([E.OC, p.id, 1]); }, this.inf);
     if (p.wi !== wi || p.mag[p.wi] !== before) p.ammoDirty = true;
   }
   canRespawn(p) {
@@ -583,12 +583,21 @@ export class Sim {
     const dealt = Math.max(0, amt - absorbed);
     q.hp -= dealt;
     q.hurtT = 5;
-    if (by && by !== q) { q.lastBy = by.id; q.lastByT = 8; }
+    if (by && by !== q) { if (q.lastBy !== by.id && q.lastByT > 0) q.as = q.lastBy; q.lastBy = by.id; q.lastByT = 8; }   // as: who hurt them before (assist)
     // ...and damage dealt to enemies fills the core (never while it is running, never from walls or friends)
-    if (wd && wd.en && by.alive && by.oc <= 0 && (by.en += Math.min(150, dealt + absorbed) * wd.en) >= 100) { by.en = 0; by.oc = wd.ocT; this.ev.push([E.OC, by.id, 1]); }
+    if (wd) this.gain(by, wd, Math.min(150, dealt + absorbed) * wd.en);
     const dead = q.hp <= 0;
     this.ev.push([E.HIT, q.id, by ? by.id : 255, Math.min(255, Math.round(dealt + absorbed)), flags | (dead ? 2 : 0) | (absorbed ? 4 : 0), x, y, z]);
     if (dead) this.kill(q, by, wi, flags, dist, pr);
+  }
+
+  /** Fill a player's special-mode gauge. Full: the mode starts by itself, or waits for the button (ocM). Easy Fun fills a manual gauge a little faster. */
+  gain(by, wd, v) {
+    if (!wd.en || !by.alive || by.oc > 0 || v <= 0) return;
+    by.en += v * (wd.ocM && by.assist >= 2 ? 1.25 : 1);
+    if (by.en < 100) return;
+    if (wd.ocM) by.en = 100;
+    else { by.en = 0; by.oc = wd.ocT; this.ev.push([E.OC, by.id, 1]); }
   }
 
   kill(q, by, wi, flags, dist = 0, pr = null) {
@@ -604,6 +613,10 @@ export class Sim {
     q.streak = 0;
     if (by) {
       by.kills++; by.streak++;
+      // kills and assists feed the gauge of weapons that ask for it
+      const kd = this.defs[wi], a = this.byId(q.as), ad = a && a !== by && a !== q && !this.ally(a, q) && this.defs[a.wi];
+      if (kd && by !== q && !this.ally(by, q)) this.gain(by, kd, kd.enK);
+      if (ad) this.gain(a, ad, ad.enK / 2);
       if (flags & 1) medals |= MEDAL.HEAD;
       if (by.multiT > 0) { by.multi++; medals |= by.multi >= 2 ? MEDAL.MULTI : MEDAL.DOUBLE; } else by.multi = 0;
       by.multiT = 3.2;

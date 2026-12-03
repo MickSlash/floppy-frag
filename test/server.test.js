@@ -143,7 +143,7 @@ test('two players in a private lobby: join by code, host starts, both play and s
   for (const c of [a, b]) {
     assert.equal(c.start.proto, PROTO);
     assert.equal(c.start.snapEvery, 3);
-    assert.equal(c.start.cfg.weapons.length, 17);
+    assert.equal(c.start.cfg.weapons.length, 18);
     assert.equal(c.lobby.state, 'game');
     assert.ok(c.me, 'own block present');
   }
@@ -226,8 +226,8 @@ test('custom map and custom weapon are synced to every client', async () => {
   for (const c of [a, b]) {
     assert.equal(c.start.cfg.map.name, want.name);
     assert.deepEqual(c.start.cfg.map.items, want.items);
-    assert.equal(c.start.cfg.weapons.length, 18);
-    assert.deepEqual(c.start.cfg.weapons[17], weaponFromCode(wcode));
+    assert.equal(c.start.cfg.weapons.length, 19);
+    assert.deepEqual(c.start.cfg.weapons[18], weaponFromCode(wcode));
     assert.deepEqual(c.start.cfg.weapons[0], WEAPONS[0]);
     assert.equal(c.start.cfg.mode, 3);
     assert.equal(c.start.cfg.score, 30);

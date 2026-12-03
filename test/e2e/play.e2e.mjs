@@ -130,7 +130,7 @@ try {
     await pump([A, B], 2500);
     let a = await state(A), b = await state(B);
     c.ok(a.map === 'Alice Arena' && b.map === 'Alice Arena', 'both clients play on the custom map');
-    c.ok(a.defs === 18 && b.defs === 18 && b.lastDef.name === 'Duck Hose' && b.lastDef.modes[0].ps === 3 && b.lastDef.modes[0].bnc === 3, 'the custom weapon reached the other client intact');
+    c.ok(a.defs === 19 && b.defs === 19 && b.lastDef.name === 'Duck Hose' && b.lastDef.modes[0].ps === 3 && b.lastDef.modes[0].bnc === 3, 'the custom weapon reached the other client intact');
     c.eq(a.ents.length, 4, 'two humans + two bots = four players');
     c.ok(b.ents.find((e) => e.name === 'Alice' && !e.bot) && a.ents.find((e) => e.name === 'Bob' && !e.bot), 'each client sees the other human');
     // Bob's interpolated view of Alice must track where Alice really is (100-150 ms behind)

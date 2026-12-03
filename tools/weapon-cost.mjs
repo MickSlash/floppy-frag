@@ -42,10 +42,13 @@ const noBombModel = await size(stubs(['bombGun', 'bomb', 'glyphMesh', 'zigMesh']
 const noBomb = await size((s, p) => (p.endsWith('models.js') ? stubs(['bombGun', 'bomb', 'glyphMesh', 'zigMesh'])(s, p) : dropWeapon(s, 'Data Bomb')));
 const noVoltModel = await size(stubs(['volt']));
 const noVolt = await size((s, p) => (p.endsWith('models.js') ? stubs(['volt'])(s, p) : dropWeapon(s, 'VOLT-CLUSTER')));
+const noBlahModel = await size(stubs(['blah']));
+const noBlah = await size((s, p) => (p.endsWith('models.js') ? stubs(['blah'])(s, p) : dropWeapon(s, 'BLAST-BLAH')));
 console.log(`client script, minified: ${full} bytes`);
 console.log(`R-144 Redline         model ${full - noRedModel} bytes, model + definition ${full - noRed} bytes`);
 console.log(`ARC-X Emerald Storm   model ${full - noArcModel} bytes, model + definition ${full - noArc} bytes`);
 console.log(`SPIKE-X               model (gun + shared spike) ${full - noSpikeModel} bytes, model + definition ${full - noSpike} bytes`);
 console.log(`Data Bomb             model (device + display glyphs) ${full - noBombModel} bytes, model + definition ${full - noBomb} bytes`);
 console.log(`VOLT-CLUSTER          model ${full - noVoltModel} bytes, model + definition ${full - noVolt} bytes`);
+console.log(`BLAST-BLAH            model (gun, lettering, characters) ${full - noBlahModel} bytes, model + definition ${full - noBlah} bytes`);
 console.log('(mechanics, effects, sounds, HUD, texts, editor rows, bot logic and protocol of the last three are shared code: see docs/SIZE_REPORT.md)');

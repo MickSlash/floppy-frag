@@ -7,17 +7,18 @@ Everything below was actually executed; nothing is estimated. What was **not** t
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit + integration (Node) | `npm test` | **231 tests, 231 passed**, about 60 s |
+| Unit + integration (Node) | `npm test` | **249 tests, 249 passed**, about 60 s |
 | End-to-end: gameplay | `node test/e2e/play.e2e.mjs` | **54 checks, 54 passed**, 6 scenarios — in the last run; one check was unstable in earlier runs, see below |
 | End-to-end: Redline + ARC-X | `node test/e2e/weapons.e2e.mjs` | **44 checks, 44 passed**, 4 scenarios (includes the scope mask of zoom weapons) |
 | End-to-end: SPIKE-X + Data Bomb | `node test/e2e/newwep.e2e.mjs` | **35 checks, 35 passed**, 3 scenarios |
-| End-to-end: VOLT-CLUSTER | `node test/e2e/volt.e2e.mjs` | **54 checks, 54 passed**, 4 scenarios (53 or 54 checks depending on the run: one is conditional) |
+| End-to-end: VOLT-CLUSTER | `node test/e2e/volt.e2e.mjs` | **53 checks, 53 passed**, 4 scenarios (53 or 54 checks depending on the run: one is conditional) |
+| End-to-end: BLAST-BLAH | `node test/e2e/blah.e2e.mjs` | **67 checks, 67 passed**, 5 scenarios — in the last full run; one check failed in the run before because of the test's own timing, see below |
 | End-to-end: Map Editor | `node test/e2e/mapedit.e2e.mjs` | **126 checks, 126 passed** |
 | End-to-end: Weapon Editor | `node test/e2e/wepedit.e2e.mjs` | **113 checks, 113 passed** |
-| Firefox smoke test | `node test/e2e/firefox.mjs` | **13 checks, 13 passed** (Firefox 161, headless, real GPU through ANGLE) — **not re-run** after the SPIKE-X / Data Bomb and VOLT-CLUSTER changes |
-| Frame rate, real window | `node test/e2e/perf.mjs --slow` | 200 fps avg, 192+ fps 1% low on all 6 maps (display-limited), see PERFORMANCE.md — **not re-run** after the SPIKE-X / Data Bomb and VOLT-CLUSTER changes |
+| Firefox smoke test | `node test/e2e/firefox.mjs` | **13 checks, 13 passed** (Firefox 161, headless, real GPU through ANGLE) — **not re-run** after the SPIKE-X / Data Bomb, VOLT-CLUSTER and BLAST-BLAH changes |
+| Frame rate, real window | `node test/e2e/perf.mjs --slow` | 200 fps avg, 192+ fps 1% low on all 6 maps (display-limited), see PERFORMANCE.md — **not re-run** after the SPIKE-X / Data Bomb, VOLT-CLUSTER and BLAST-BLAH changes |
 | iOS 12 build, emulated | `node test/e2e/ios.e2e.mjs` | **9 checks, 9 passed** (Edge with WebGL 2, pointer events and newer functions removed; not a real iPad) |
-| Build size gate | `npm run build` | client 282 351 bytes (19.2% of the floppy), budget 1 450 000: pass |
+| Build size gate | `npm run build` | client 297 011 bytes (20.1% of the floppy; 116 323 gzip), budget 1 450 000: pass |
 | Floppy image | `npm run build` | 1 474 560 bytes, FAT12, 3 files read back byte-identical |
 
 `npm run e2e` runs the browser suites in sequence. Never run two browser suites at the same time:
@@ -32,6 +33,16 @@ waits. **The auto-fire failure was not explained**: it did not happen again once
 added, so it is unknown whether it is an old instability of that test (a live bot match with no
 fixed outcome) or something this change made more likely. Treat that check as unreliable until someone
 reproduces it. Run 1 was also disturbed by a second suite started by mistake.
+
+**BLAST-BLAH runs, as they happened.** `npm run e2e` was run twice with the new suite. The first run
+failed one BLAST-BLAH check ("Meltdown waves are drawn fuchsia", 0 frames seen) and passed everything
+else. Three runs of that suite alone then passed, with 152, 136 and 12 frames: the test fired for a
+fixed 1.8 s after starting the Meltdown and that window could fall into a 2.6 s reload. The test now
+keeps firing until it sees a Meltdown wave (or the Meltdown ends), and the second full run passed
+every suite. The gameplay check that was unstable during the VOLT-CLUSTER work passed in both runs.
+Several of my own expectations were wrong while writing the tests and were corrected, not the game:
+the rate of fire (see WEAPONS.md: 9 waves a second measured, not 10), a Survival mode number, an
+editor selector.
 
 Two timing limits in `maps.test.js` and `proto.test.js` (fuzzing must finish within 50 ms) were raised
 to 250 ms: they failed now and then when the test files run in parallel, also on the previous commit.
@@ -65,6 +76,7 @@ One Survival check in `sim.test.js` was relaxed to "within 9 m of a team-2 spawn
 | `arcx.test.js` | 10 | chain lightning rules, perfect charge window, vortex, v2 code compatibility, bots, pickups |
 | `newwep.test.js` | 27 | SPIKE-X: hook rules, reel-in, contact hit, empty magazine, every way the cable breaks (wall, teleporter, weapon change, death, leaving, time, no progress), immunity, Double Trouble and its capped bonus, Spike Shower; Data Bomb: protocol switch, fuse and bounce, corruption field, inverted controls only in Party / Chaos, Error 404, Critical Bug; format 3 codes, budget idempotence, snapshot fields, determinism, triangle counts, bot tactics |
 | `volt.test.js` | 25 | VOLT-CLUSTER: both fire modes, special-fire rounds and cooldown, six globes, the 90-damage limit per player and shell, Chain Reaction (only the globes of that shot, wider blast, Easy Fun tolerance), Overcharge (fills on hits only, +20% for 5 s, no accumulation while active), team modes, snapshot fields, late joiners, determinism, a two-minute run with eight bots (projectile count bounded, nothing left over), bot tactics, triangle counts, format 5 codes |
+| `blah.test.js` | 18 | BLAST-BLAH: definition and weapon format 6 (format-5 codes still load), sanitizer rules, both fire modes, the Rage Meter (fills, stops at 100, waits), the Manager Meltdown (manual start, no shell on that press, faster fire, no rage meanwhile, ends after 6 s and with death), kills and assists, Easy Fun, VOLT-CLUSTER unchanged, snapshots, determinism, two-minute load run with eight bots, bot behaviour, triangle counts, characters on another weapon, chatter limits and vocabulary |
 | `server.test.js` | 19 | handshake, lobbies, 8 clients, bots + humans, custom map and weapon sync, reconnection, kick, malformed input, rate limiting, latency, quick play, SPIKE-X, Data Bomb and the VOLT-CLUSTER between two clients over a 60–260 ms jittery link |
 
 Bugs found and fixed by these tests include: a power-budget bypass through ammo cost, NaN coordinates
@@ -107,6 +119,19 @@ limits; on an emulated phone the special button showing rounds and cooldown and 
 Pictures and the clip in `docs/img/volt*` come from `node test/e2e/volt.shots.mjs` (same headless
 browser); the clip shows both fire modes, a Chain Reaction ×2 and Overcharge reached against range bots.
 
+**BLAST-BLAH** — two clients on the real server: waves seen by the other client, health lost, the
+meter filling to 100 and waiting, one press starting the Manager Meltdown (banner, six-second
+countdown, no shell, the line in a bubble on both clients, fuchsia waves, no rage meanwhile, the end),
+then a cluster with six Mini-Karens on both clients, their words, the cooldown, at most six bubbles;
+offline: first weapon of Gun Game, a round used, forty seconds of eight-player bot play with waves,
+clusters, Meltdowns and bubbles (the bots' meters are topped up to 97% by the test so it does not
+depend on their aim), Survival, the range, the inspect line; the quips setting in its three values
+with identical shots, damage and rage; the Weapon Editor rows, the two new projectile shapes, the
+characters on a rifle, the sanitizer limits; on an emulated phone the special button showing the
+cluster, the manager call with a full meter, one tap for the Meltdown and the next for the cluster,
+and the Easy Fun rage bonus. Pictures and the clip in `docs/img/blah*` come from
+`node test/e2e/blah.shots.mjs`; the clip is 14.4 s (the brief asked for 30–60 s).
+
 **Map Editor** — placing all 12 piece kinds with real mouse events, selection, drag, multi-select,
 rotate, copy/paste, more than 100 undo steps, validation messages, navigation overlay, Generate Arena,
 save / reload / load, share codes, file export and import, 15 malformed inputs, Test now and back,
@@ -117,6 +142,16 @@ save / reload, share codes, hostile file imports (markup in names, prototype key
 back, touch.
 
 ## Not tested
+
+- **BLAST-BLAH**: everything above ran in Node or in headless Edge with software WebGL on the
+  development PC. **No human has played it and nobody has heard it**: the procedural voice, the
+  syllable per wave and the three new sounds were never listened to, so their loudness and whether
+  they are funny or annoying is unknown. Balance (13 damage instead of the brief's 18), how often the
+  meter fills in a real match, readability of bubbles in a busy fight and the animations are unjudged;
+  the pictures were looked at, and the tag on the stock reads more like "ORMOM!!" than "ORMONI!" in the
+  stroke font. No physical phone or tablet (touch and vibration are emulated or untested); no
+  jittery-link server test for this weapon; no frame-rate measurement; Firefox not repeated; the clip
+  is shorter than asked.
 
 - **VOLT-CLUSTER**: everything above ran in Node or in headless Edge with software WebGL on the
   development PC. **Needs a human playtest and has had none**: balance (primary damage was cut from

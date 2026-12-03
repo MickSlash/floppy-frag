@@ -180,7 +180,7 @@ async function main() {
   eq(codes.size, 10, 'ten random weapons are all different');
   await ctl('base').selectOption('6'); await step();
   eq(await def(), WEAPONS[6], 'start-from picker loads a built-in');
-  eq(await ctl('base').locator('option').count(), 18, 'the seventeen built-ins are offered');
+  eq(await ctl('base').locator('option').count(), 19, 'the eighteen built-ins are offered');
 
   console.log('save / reload');
   await rec(4);
@@ -277,10 +277,10 @@ async function main() {
   const edited = await def();
   await act('test').click();
   ok(await page.evaluate(() => window.FF.game.active && window.FF.editor === null && window.FF.ui.screen === ''), 'test range starts a match');
-  eq(await page.evaluate(() => window.FF.game.defs.length), 18, 'range has the 17 built-ins + the new weapon');
-  eq(await page.evaluate(() => window.FF.game.defs[17]), edited, 'last weapon def equals the edited weapon');
+  eq(await page.evaluate(() => window.FF.game.defs.length), 19, 'range has the 18 built-ins + the new weapon');
+  eq(await page.evaluate(() => window.FF.game.defs[18]), edited, 'last weapon def equals the edited weapon');
   await step(30);
-  eq(await page.evaluate(() => window.FF.game.me.wi), 17, 'player holds the new weapon');
+  eq(await page.evaluate(() => window.FF.game.me.wi), 18, 'player holds the new weapon');
   const fired = await page.evaluate((mag) => {
     const FF = window.FF; let seen = false;
     FF.input.mb = 1;

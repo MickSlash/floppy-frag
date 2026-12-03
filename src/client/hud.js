@@ -6,6 +6,7 @@ import { WEAPONS, MIN_CHARGE, perfectWindow } from '../shared/weapons.js';
 import { project } from './gl.js';
 import { weaponColors } from './models.js';
 import { t } from './i18n.js';
+import { MOODS, mood } from './chatter.js';
 
 const css = (c, a = 1) => `rgba(${(c[0] * 255) | 0},${(c[1] * 255) | 0},${(c[2] * 255) | 0},${a})`;
 const PAL = [['#ff5a4d', '#4da6ff'], ['#ffb000', '#3f8cff'], ['#ff4dd2', '#00d1a0']];   // [enemy, ally] per colour-blind mode
@@ -165,12 +166,28 @@ export class Hud {
     }
     // core energy: fills with hits; when full it becomes the Overcharge countdown
     if (me.alive && def && def.en) {
-      const oc = me.oc > 0, x = W - 148 * u, y = H - 128 * u;
-      this.bar(x, y, 120 * u, 8 * u, oc ? me.oc / (def.ocT || 1) : me.en / 100, oc ? ((performance.now() / 160 | 0) & 1 ? '#ffffff' : '#b8fff4') : '#3fe0c0');
-      this.text(oc ? '⚡ ' + t('ocbar') + ' ' + me.oc.toFixed(1) + ' s' : '⚡ ' + t('energy') + ' ' + Math.round(me.en) + '%', W - 28 * u, y - 6 * u, 13, oc ? '#ffffff' : '#b8fff4', 'right');
-      if (oc) this.text('⚡ ' + t('ocbar') + ' +' + def.ocB + '%  ' + me.oc.toFixed(1) + ' s', cx, cy + 60 * u, 15, '#b8fff4', 'center');
+      // a gauge that waits for the button (Rage Meter) names its mood and, when full, says what to press
+      const oc = me.oc > 0, mg = def.ocM, x = W - 148 * u, y = H - 128 * u, c1 = mg ? '#ff9be0' : '#b8fff4', bl = (performance.now() / 160 | 0) & 1, full = mg && me.en >= 100 && !oc;
+      this.bar(x, y, 120 * u, 8 * u, oc ? me.oc / (def.ocT || 1) : me.en / 100, oc || full ? (bl ? '#ffffff' : c1) : mg ? '#ff4fb8' : '#3fe0c0');
+      this.text(oc ? '⚡ ' + t(mg ? 'mgr' : 'ocbar') + ' ' + me.oc.toFixed(1) + ' s' : mg ? '☹ ' + t('rage') + ' ' + Math.round(me.en) + '% · ' + MOODS[mood(me.en)] : '⚡ ' + t('energy') + ' ' + Math.round(me.en) + '%', W - 28 * u, y - 6 * u, 13, oc ? '#ffffff' : c1, 'right');
+      if (oc) this.text('⚡ ' + (mg ? t('mgr') : t('ocbar') + ' +' + def.ocB + '%') + '  ' + me.oc.toFixed(1) + ' s', cx, cy + 60 * u, 15, c1, 'center');
+      if (full) this.text('☎ ' + t('mgrgo'), cx, cy + 60 * u, 15, bl ? '#ffffff' : c1, 'center');
     }
     if (game.chainT > 0) { g.globalAlpha = Math.min(1, game.chainT * 2); this.text('⛓ ' + t('chainx') + ' ×' + game.chainN, cx, cy - 58 * u, 20, '#b8fff4', 'center'); g.globalAlpha = 1; }
+    // speech bubbles of talking weapons: mine next to the weapon, other people's (and explosions') where they are
+    for (const b of game.chat.b) {
+      const k = 1 - b.t / b.max, s = (b.big ? 19 : b.small ? 11 : 14) * (k < 0.12 ? 0.6 + k * 3.3 : 1);
+      let x = W * 0.64 + b.x * 110 * u, y = H * (b.small ? 0.5 : 0.62) - k * 46 * u;
+      if (b.pos) { if (!project(cam, b.pos[0], b.pos[1] + k * 0.5, b.pos[2], P) || P[2] > 40) continue; x = P[0] * W; y = P[1] * H; }
+      g.font = `bold ${Math.round(s * u)}px ${FONT}`;
+      const w = g.measureText(b.txt).width + 14 * u, h = s * u * 1.7;
+      x = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, x));
+      g.globalAlpha = Math.min(1, b.t * 3) * (b.small ? 0.8 : 1);
+      g.fillStyle = '#fff'; g.strokeStyle = '#1a1024'; g.lineWidth = 2 * u;
+      g.beginPath(); g.rect(x - w / 2, y - h, w, h); g.moveTo(x - 5 * u, y); g.lineTo(x, y + 7 * u); g.lineTo(x + 5 * u, y); g.fill(); g.stroke();
+      g.fillStyle = b.hot ? '#d0148a' : '#1a1024'; g.textAlign = 'center'; g.fillText(b.txt, x, y - h * 0.3);
+      g.globalAlpha = 1;
+    }
     if (gl) this.text('▚ ' + t(game.hard && me.assist < 2 ? 'swapped' : 'glitched'), cx, cy + 78 * u, 15, '#ff7ad9', 'center');
     if (game.ban) { const b = game.ban; g.globalAlpha = Math.min(1, b.t * 2); this.text(t(b.key), cx, cy - 92 * u, 34 * (b.t > 1.3 ? 1 + (b.t - 1.3) * 2 : 1), b.col, 'center'); g.globalAlpha = 1; }
     if (game.perfT > 0) { g.globalAlpha = Math.min(1, game.perfT * 2); this.text('◆ ' + t('perfect'), cx, cy - 58 * u, 24 * (game.perfT > 1.3 ? 1 + (game.perfT - 1.3) * 1.5 : 1), '#b8ffd9', 'center'); g.globalAlpha = 1; }
