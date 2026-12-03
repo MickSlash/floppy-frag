@@ -43,6 +43,21 @@ try {
     const ball = s.proj.find((x) => x.mi === 1);
     c.ok(ball && ball.sz > WEAPONS[RED].modes[0].psz * 2, `release fires the big ball (size ${ball && ball.sz.toFixed(2)})`);
     c.ok(s.heat > 20, 'the charged shot adds a chunk of heat');
+    // the scope of a zoom weapon: the lens must be clear all the way round (a wedge of the mask once covered it)
+    await range(p, 4);
+    const lens = await p.evaluate(() => {
+      const FF = window.FF, g = FF.game; FF.input.mb = 4; FF.step(40);
+      const cv = document.getElementById('h'), x = cv.getContext('2d'), W = cv.width, H = cv.height, r = Math.min(W, H) * 0.42;
+      let black = 0, out = 0;
+      for (let i = 0; i < 64; i++) {
+        const t = (i + 0.5) / 64 * Math.PI * 2;
+        black += x.getImageData(W / 2 + Math.cos(t) * r * 0.85 | 0, H / 2 + Math.sin(t) * r * 0.85 | 0, 1, 1).data[3] > 200;
+        out += x.getImageData(W / 2 + Math.cos(t) * r * 1.08 | 0, H / 2 + Math.sin(t) * r * 1.08 | 0, 1, 1).data[3] > 200;
+      }
+      const z = g.zoomK; FF.input.mb = 0; FF.step(30);
+      return { z, black, out };
+    });
+    c.ok(lens.z > 0.9 && lens.black === 0 && lens.out === 64, `Longshot scope: the lens is clear all round and the mask is whole outside it (zoom ${lens.z.toFixed(2)}, ${lens.black} of 64 lens points covered, ${lens.out} of 64 mask points dark)`);
     c.eq(p.errors, [], 'no page errors');
     results.push(c.done());
     await ctx.close();

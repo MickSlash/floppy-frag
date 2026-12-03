@@ -96,7 +96,7 @@ export class Hud {
     if (game.zoomK > 0.5 && me.alive) {
       const r = Math.min(W, H) * 0.42;
       g.fillStyle = 'rgba(0,0,0,.92)';
-      g.beginPath(); g.rect(0, 0, W, H); g.arc(cx, cy, r, 0, 7, true); g.fill();
+      g.beginPath(); g.rect(0, 0, W, H); g.arc(cx, cy, r, 7, 0, true); g.fill();
       g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 2;
       g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
     }

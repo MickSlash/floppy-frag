@@ -9,7 +9,7 @@ Everything below was actually executed; nothing is estimated. What was **not** t
 |---|---|---|
 | Unit + integration (Node) | `npm test` | **231 tests, 231 passed**, about 60 s |
 | End-to-end: gameplay | `node test/e2e/play.e2e.mjs` | **54 checks, 54 passed**, 6 scenarios — in the last run; one check was unstable in earlier runs, see below |
-| End-to-end: Redline + ARC-X | `node test/e2e/weapons.e2e.mjs` | **43 checks, 43 passed**, 4 scenarios |
+| End-to-end: Redline + ARC-X | `node test/e2e/weapons.e2e.mjs` | **44 checks, 44 passed**, 4 scenarios (includes the scope mask of zoom weapons) |
 | End-to-end: SPIKE-X + Data Bomb | `node test/e2e/newwep.e2e.mjs` | **35 checks, 35 passed**, 3 scenarios |
 | End-to-end: VOLT-CLUSTER | `node test/e2e/volt.e2e.mjs` | **54 checks, 54 passed**, 4 scenarios (53 or 54 checks depending on the run: one is conditional) |
 | End-to-end: Map Editor | `node test/e2e/mapedit.e2e.mjs` | **126 checks, 126 passed** |
