@@ -3,3 +3,4 @@ dist/
 *.log
 test/e2e/out/
 .claude/
+*.keystore

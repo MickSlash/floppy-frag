@@ -33,7 +33,10 @@ jobs:
           "$BT/d8" --release --min-api 16 --lib "$JAR" --output $W/dex $(find $W/obj -name '*.class')
           (cd $W/dex && zip -q ../base.apk classes.dex)
           "$BT/zipalign" -f 4 $W/base.apk $W/aligned.apk
-          "$BT/apksigner" sign --ks android/debug.keystore --ks-pass pass:android --key-pass pass:android \
+          # A fresh debug key for every build: no signing key is kept in the repository
+          keytool -genkeypair -noprompt -keystore $W/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          "$BT/apksigner" sign --ks $W/debug.keystore --ks-pass pass:android --key-pass pass:android \
             --min-sdk-version 16 --v1-signing-enabled true --v2-signing-enabled true --out FloppyFrag.apk $W/aligned.apk
           "$BT/apksigner" verify --verbose --min-sdk-version 16 FloppyFrag.apk | head -8
           "$BT/aapt2" dump badging FloppyFrag.apk | head -6
